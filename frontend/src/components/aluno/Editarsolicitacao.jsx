@@ -18,6 +18,10 @@ import {
 } from "../../services/api";
 import CalendarioAtendimentos from "../CalendarioAtendimentos";
 import Loading from "../ui/Loading";
+import {
+  isFimDeSemana,
+  isFeriadoOuRecesso,
+} from "../../data/calendarioAcademico";
 
 const OPCOES_SUPORTE = [
   {
@@ -223,6 +227,20 @@ export default function EditarSolicitacao() {
 
   async function handleSubmit(e) {
     e.preventDefault();
+
+    const dataSelecionada = form.data_preferencial;
+    if (dataSelecionada && isFimDeSemana(dataSelecionada)) {
+      setErro("Não é permitido solicitar atendimento aos sábados ou domingos.");
+      return;
+    }
+
+    if (dataSelecionada && isFeriadoOuRecesso(dataSelecionada)) {
+      setErro(
+        "Não é permitido solicitar atendimento em dias de feriado ou recesso.",
+      );
+      return;
+    }
+
     setErro("");
 
     try {

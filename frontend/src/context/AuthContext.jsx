@@ -1,6 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
 import { logoutUsuario as limparStorage } from "../services/api";
-import { logoutSuap } from "../services/suapAuth";
 
 const AuthContext = createContext();
 
@@ -33,7 +32,6 @@ export function AuthProvider({ children }) {
     await limparStorage();
     setUser(null);
     setIsLogged(false);
-    logoutSuap();
   };
 
   return (

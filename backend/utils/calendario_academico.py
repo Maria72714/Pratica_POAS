@@ -78,3 +78,12 @@ def get_evento_do_dia(data_iso: Optional[str]) -> Optional[Dict[str, str]]:
 def is_feriado_ou_recesso(data_iso: str) -> bool:
     """Verifica se a data é feriado ou recesso."""
     return get_evento_do_dia(data_iso) is not None
+
+
+def is_fim_de_semana(data_iso: str) -> bool:
+    """Verifica se a data cai em sábado ou domingo."""
+    try:
+        data = datetime.strptime(data_iso, "%Y-%m-%d").date()
+    except (TypeError, ValueError):
+        return False
+    return data.weekday() >= 5

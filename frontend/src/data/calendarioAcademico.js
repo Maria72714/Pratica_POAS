@@ -76,3 +76,11 @@ export function getEventoDoDia(dataISO) {
 export function isFeriadoOuRecesso(dataISO) {
   return getEventoDoDia(dataISO) !== null && getEventoDoDia(dataISO) !== undefined;
 }
+
+export function isFimDeSemana(dataISO) {
+  if (!dataISO) return false;
+  const [ano, mes, dia] = dataISO.split('-').map(Number);
+  if (!ano || !mes || !dia) return false;
+  const diaSemana = new Date(ano, mes - 1, dia).getDay();
+  return diaSemana === 0 || diaSemana === 6;
+}

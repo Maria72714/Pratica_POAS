@@ -18,7 +18,7 @@ from models.users.user import Usuario
 from repositories.aluno_repository import AlunoRepository
 from repositories.solicitacao_repository import SolicitacaoRepository
 from repositories.usuario_repository import UsuarioRepository
-from utils.calendario_academico import is_feriado_ou_recesso
+from utils.calendario_academico import is_feriado_ou_recesso, is_fim_de_semana
 from services.notification_service import NotificationService
 
 logger = logging.getLogger(__name__)
@@ -74,6 +74,11 @@ class SolicitacaoService:
 
         if dados.data_preferencial:
             data_iso = dados.data_preferencial.isoformat() if hasattr(dados.data_preferencial, 'isoformat') else str(dados.data_preferencial)
+            if is_fim_de_semana(data_iso):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Não é permitido solicitar atendimento aos sábados ou domingos. Data: {data_iso}"
+                )
             if is_feriado_ou_recesso(data_iso):
                 from utils.calendario_academico import get_evento_do_dia
                 evento = get_evento_do_dia(data_iso)
@@ -121,6 +126,11 @@ class SolicitacaoService:
 
         if dados.data_preferencial:
             data_iso = dados.data_preferencial.isoformat() if hasattr(dados.data_preferencial, 'isoformat') else str(dados.data_preferencial)
+            if is_fim_de_semana(data_iso):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Não é permitido solicitar atendimento aos sábados ou domingos. Data: {data_iso}"
+                )
             if is_feriado_ou_recesso(data_iso):
                 raise HTTPException(
                     status_code=400,
@@ -580,6 +590,11 @@ class SolicitacaoService:
                     status_code=400,
                     detail=f"Não é permitido confirmar atendimento em dias de feriado ou recesso. Data: {data_iso} ({evento_info})"
                 )
+            if is_fim_de_semana(data_iso):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Não é permitido confirmar atendimento em finais de semana."
+                )
 
         solicitacao.status = status_normalizado
 
@@ -742,6 +757,17 @@ class SolicitacaoService:
             if getattr(dados, "descricao", None) is not None:
                 solicitacao.descricao = dados.descricao
             if getattr(dados, "data_preferencial", None) is not None:
+                data_iso = dados.data_preferencial.isoformat() if hasattr(dados.data_preferencial, "isoformat") else str(dados.data_preferencial)
+                if data_iso and is_fim_de_semana(data_iso):
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Não é permitido solicitar atendimento aos sábados ou domingos. Data: {data_iso}"
+                    )
+                if data_iso and is_feriado_ou_recesso(data_iso):
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Não é permitido solicitar atendimento em dias de feriado ou recesso. Data: {data_iso}"
+                    )
                 solicitacao.data_preferencial = dados.data_preferencial
             if getattr(dados, "status", None) is not None:
                 solicitacao.status = dados.status

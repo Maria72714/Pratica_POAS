@@ -11,7 +11,11 @@ import {
   faCommentDots,
   faXmark,
 } from "@fortawesome/free-solid-svg-icons";
-import { getEventoDoDia } from "../data/calendarioAcademico";
+import {
+  getEventoDoDia,
+  isFimDeSemana,
+  isFeriadoOuRecesso,
+} from "../data/calendarioAcademico";
 import { abrirNoGoogleCalendar } from "../utils/googleCalendar";
 
 const MESES = [
@@ -83,6 +87,18 @@ export default function CalendarioAtendimentos({
   const diaSelecionado =
     diaSelecionadoProp !== undefined ? diaSelecionadoProp : diaInterno;
   const setDiaSelecionado = (dia) => {
+    if (dia && isFimDeSemana(dia)) {
+      window.alert(
+        "Não é permitido solicitar atendimento aos sábados ou domingos.",
+      );
+      return;
+    }
+    if (dia && isFeriadoOuRecesso(dia)) {
+      window.alert(
+        "Não é permitido solicitar atendimento em dias de feriado ou recesso.",
+      );
+      return;
+    }
     if (onSelectDia) onSelectDia(dia);
     setDiaInterno(dia);
   };
@@ -205,6 +221,7 @@ export default function CalendarioAtendimentos({
                 hoje.getDate() === diaNum &&
                 hoje.getMonth() === mesAtual &&
                 hoje.getFullYear() === anoAtual;
+              const isFimDeSemanaDia = isFimDeSemana(dataISO);
 
               return (
                 <div

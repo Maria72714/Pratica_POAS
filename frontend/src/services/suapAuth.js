@@ -10,8 +10,3 @@ const SUAP_AUTH_URL =
 export function login() {
   window.location.href = SUAP_AUTH_URL;
 }
-
-export function logoutSuap() {
-  const next = `${window.location.origin}/login`;
-  window.location.href = `https://suap.ifrn.edu.br/accounts/logout/?next=${encodeURIComponent(next)}`;
-}

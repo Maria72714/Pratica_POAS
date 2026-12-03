@@ -28,6 +28,7 @@ import { apiFetch, apiJson } from "../services/httpClient";
 import PageShell from "./ui/PageShell";
 import PageHeader from "./ui/PageHeader";
 import Loading from "./ui/Loading";
+import { isFimDeSemana, isFeriadoOuRecesso } from "../data/calendarioAcademico";
 
 async function buscarAtendimentosMediadorTai() {
   try {
@@ -358,7 +359,10 @@ function AbaSolicitacoes({
 
                   <div className="mt-4 rounded-lg bg-purple-50/70 border border-purple-200 p-3 text-xs text-purple-900">
                     <p className="font-semibold mb-1 inline-flex items-center gap-1.5">
-                      <FontAwesomeIcon icon={faCircleInfo} className="w-3 h-3" />
+                      <FontAwesomeIcon
+                        icon={faCircleInfo}
+                        className="w-3 h-3"
+                      />
                       Fluxo do Sistema:
                     </p>
                     <p className="text-[11px] text-purple-700">
@@ -448,6 +452,18 @@ function AbaCriarSolicitacao({ usuario }) {
     if (!form.matricula_aluno || !form.disciplina || !form.tipo_suporte) {
       setErro(
         "Preencha os campos obrigatórios: aluno, disciplina e tipo de suporte.",
+      );
+      return;
+    }
+
+    if (form.data_preferencial && isFimDeSemana(form.data_preferencial)) {
+      setErro("Não é permitido solicitar atendimento aos sábados ou domingos.");
+      return;
+    }
+
+    if (form.data_preferencial && isFeriadoOuRecesso(form.data_preferencial)) {
+      setErro(
+        "Não é permitido solicitar atendimento em dias de feriado ou recesso.",
       );
       return;
     }

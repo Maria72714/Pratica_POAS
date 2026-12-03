@@ -10,6 +10,10 @@ import { buscarAtendimentos } from "../../services/aluno/agendamento";
 import CalendarioAtendimentos from "../CalendarioAtendimentos";
 import Loading from "../ui/Loading";
 import { useNavigate } from "react-router-dom";
+import {
+  isFimDeSemana,
+  isFeriadoOuRecesso,
+} from "../../data/calendarioAcademico";
 
 const SolicitacaoTAI = () => {
   const [suporte, setSuporte] = useState("");
@@ -157,6 +161,18 @@ const SolicitacaoTAI = () => {
   async function handleSubmit(event) {
     event.preventDefault();
     if (!usuario?.matricula) return;
+
+    if (data && isFimDeSemana(data)) {
+      alert("Não é permitido solicitar atendimento aos sábados ou domingos.");
+      return;
+    }
+
+    if (data && isFeriadoOuRecesso(data)) {
+      alert(
+        "Não é permitido solicitar atendimento em dias de feriado ou recesso.",
+      );
+      return;
+    }
 
     try {
       await cadastrarSolicitacao({
