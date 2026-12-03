@@ -16,10 +16,14 @@ function salvarUsuarioLocal(usuario) {
   localStorage.setItem('suap_user', JSON.stringify(usuario));
 }
 
-export function logoutUsuario() {
+export async function logoutUsuario() {
+  const logoutRequest = apiFetch('/logout', { method: 'POST' }).catch(() => {});
+
   localStorage.removeItem('usuario');
   localStorage.removeItem('suap_user');
   clearAccessToken();
+
+  await logoutRequest;
 }
 
 export async function loginLocal(matricula, senha) {

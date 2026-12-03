@@ -1,5 +1,6 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { logoutUsuario as limparStorage } from '../services/api';
+import React, { createContext, useContext, useState, useEffect } from "react";
+import { logoutUsuario as limparStorage } from "../services/api";
+import { logoutSuap } from "../services/suapAuth";
 
 const AuthContext = createContext();
 
@@ -9,32 +10,36 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
 
   useEffect(() => {
-    const token = localStorage.getItem('suap_access_token');
-    const userData = localStorage.getItem('suap_user') || localStorage.getItem('usuario');
-    
+    const token = localStorage.getItem("suap_access_token");
+    const userData =
+      localStorage.getItem("suap_user") || localStorage.getItem("usuario");
+
     if (token && userData) {
       setUser(JSON.parse(userData));
       setIsLogged(true);
     }
-    
+
     setLoading(false);
   }, []);
 
   const setAuthenticatedUser = (userData) => {
-    localStorage.setItem('usuario', JSON.stringify(userData));
-    localStorage.setItem('suap_user', JSON.stringify(userData));
+    localStorage.setItem("usuario", JSON.stringify(userData));
+    localStorage.setItem("suap_user", JSON.stringify(userData));
     setUser(userData);
     setIsLogged(true);
   };
 
-  const logout = () => {
-    limparStorage();
+  const logout = async () => {
+    await limparStorage();
     setUser(null);
     setIsLogged(false);
+    logoutSuap();
   };
 
   return (
-    <AuthContext.Provider value={{ isLogged, loading, user, setAuthenticatedUser, logout }}>
+    <AuthContext.Provider
+      value={{ isLogged, loading, user, setAuthenticatedUser, logout }}
+    >
       {children}
     </AuthContext.Provider>
   );
@@ -43,7 +48,7 @@ export function AuthProvider({ children }) {
 export function useAuth() {
   const context = useContext(AuthContext);
   if (!context) {
-    throw new Error('useAuth must be used within an AuthProvider');
+    throw new Error("useAuth must be used within an AuthProvider");
   }
   return context;
 }
