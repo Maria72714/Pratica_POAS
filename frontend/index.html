@@ -7,6 +7,54 @@
     <meta name="description" content="Sistema de agendamento de atendimentos do Centro de Aprendizagem - IFRN Campus Caicó" />
     <meta name="author" content="IFRN" />
     <title>pratiCA | IFRN Campus Caicó</title>
+
+    <style>
+      /* Mantém ambos os botões visíveis e evita sobreposição. */
+      [vw-access-button] {
+        display: block !important;
+        visibility: visible !important;
+        position: fixed !important;
+        right: 16px !important;
+        bottom: 16px !important;
+        z-index: 9998 !important;
+        transform: none !important;
+      }
+
+      #userwayAccessibilityIcon,
+      #uw-widget,
+      #uw-icon,
+      [id^="uw-"][id$="Icon"],
+      [id*="userway" i],
+      [aria-label="Menu Acessibilidade"],
+      [aria-label="Menu de Acessibilidade"] {
+        display: block !important;
+        visibility: visible !important;
+        position: fixed !important;
+        right: 8px !important;
+        bottom: 400px !important;
+        z-index: 9999 !important;
+        transform: none !important;
+        margin: 0 !important;
+      }
+
+      @media (max-width: 640px) {
+        [vw-access-button] {
+          right: 12px !important;
+          bottom: 12px !important;
+        }
+
+        #userwayAccessibilityIcon,
+        #uw-widget,
+        #uw-icon,
+        [id^="uw-"][id$="Icon"],
+        [id*="userway" i],
+        [aria-label="Menu Acessibilidade"],
+        [aria-label="Menu de Acessibilidade"] {
+          right: 8px !important;
+          bottom: 360px !important;
+        }
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>
