@@ -206,15 +206,6 @@ function AppLayout({
   const alunoMenu = [
     { icon: faHouse, texto: "Início", link: "/" },
     { icon: faCalendarDays, texto: "Meus Agendamentos", link: "/agendamentos" },
-    ...(usuarioLogado?.necessidades_especiais
-      ? [
-          {
-            icon: faPlus,
-            texto: "Solicitar Atendimento",
-            link: "/solicitar-atendimento",
-          },
-        ]
-      : []),
     { icon: faClockRotateLeft, texto: "Histórico", link: "/historico" },
     {
       icon: faChalkboardUser,

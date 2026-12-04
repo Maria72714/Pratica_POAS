@@ -48,6 +48,7 @@ class PerfilAlunoResponse:
         self.curso_nome = curso["nome"] if curso else None
         self.ano_letivo = ano_letivo_efetivo
         self.necessidades_especiais = aluno.necessidades_especiais if aluno else False
+        self.pnee_status = aluno.pnee_status if aluno else "none"
         self.tipo_necessidade = aluno.tipo_necessidade if aluno else None
         self.perfil_completo = aluno.perfil_completo if aluno else False
         self.laudo_path = aluno.laudo_path if aluno else None
@@ -70,6 +71,7 @@ def _as_dict(perfil: PerfilAlunoResponse):
         "curso_nome": perfil.curso_nome,
         "ano_letivo": perfil.ano_letivo,
         "necessidades_especiais": perfil.necessidades_especiais,
+        "pnee_status": perfil.pnee_status,
         "tipo_necessidade": perfil.tipo_necessidade,
         "perfil_completo": perfil.perfil_completo,
         "laudo_path": perfil.laudo_path,
@@ -194,7 +196,6 @@ class AlunoService:
         aluno.turma_id = turma_id
         aluno.curso_id = turma["curso_id"]
         aluno.ano_letivo = ano_letivo_da_turma(turma_id)
-        aluno.necessidades_especiais = necessidades_especiais
         if tipo_necessidade and necessidades_especiais:
             aluno.tipo_necessidade = tipo_necessidade
         aluno.perfil_completo = True
@@ -202,7 +203,20 @@ class AlunoService:
         if foto:
             aluno.foto_suap = foto
 
-        self.usuario_repository.update(usuario)
+        if necessidades_especiais:
+            if not laudo_path:
+                raise HTTPException(status_code=400, detail="Anexe o laudo para solicitar validação PNEE.")
+            aluno.laudo_path = laudo_path
+            aluno.pnee_status = "approved" if aluno.pnee_status == "approved" else "pending"
+            aluno.necessidades_especiais = aluno.pnee_status == "approved"
+        else:
+            aluno.pnee_status = "none"
+            aluno.necessidades_especiais = False
+            aluno.tipo_necessidade = None
+
+        if tipo_necessidade:
+            aluno.tipo_necessidade = tipo_necessidade
+
         self.aluno_repository.update(aluno)
 
         return _as_dict(PerfilAlunoResponse(usuario, aluno, foto=foto))
@@ -214,8 +228,7 @@ class AlunoService:
         tipo_necessidade: str | None,
         laudo,
     ):
-        """Permite ao aluno (ou mediador/admin) declarar ou atualizar o status de PNEE
-        e enviar um laudo, sem refazer todo o complemento de perfil."""
+        """Permite ao aluno declarar ou atualizar PNEE; a aprovação continua exclusiva do mediador/admin."""
         usuario, aluno = self.get_usuario_e_aluno(matricula)
 
         laudo_path = aluno.laudo_path
@@ -228,14 +241,21 @@ class AlunoService:
             destino.write_bytes(await laudo.read())
             laudo_path = f"uploads/laudos/{filename}"
 
-        aluno.necessidades_especiais = necessidades_especiais
+        if necessidades_especiais:
+            if not laudo_path:
+                raise HTTPException(status_code=400, detail="Anexe o laudo para solicitar validação PNEE.")
+            aluno.laudo_path = laudo_path
+            aluno.pnee_status = "approved" if aluno.pnee_status == "approved" else "pending"
+            aluno.necessidades_especiais = aluno.pnee_status == "approved"
+        else:
+            aluno.pnee_status = "none"
+            aluno.necessidades_especiais = False
+            aluno.tipo_necessidade = None
+
         if tipo_necessidade:
             aluno.tipo_necessidade = tipo_necessidade
-        if necessidades_especiais:
-            aluno.laudo_path = laudo_path
 
         self.aluno_repository.update(aluno)
-
         return _as_dict(PerfilAlunoResponse(usuario, aluno))
 
     def listar_laudos_pnee(self):
@@ -268,7 +288,7 @@ class AlunoService:
                 "necessidades_especiais": a.necessidades_especiais,
                 "laudo_path": a.laudo_path,
                 "url_laudo": url_laudo,
-                "status_pnee": "Aprovado" if a.necessidades_especiais else "Pendente",
+                "status_pnee": getattr(a, "pnee_status", "approved" if a.necessidades_especiais else "pending"),
             })
         return resultado
 
@@ -289,6 +309,7 @@ class AlunoService:
             raise HTTPException(status_code=404, detail="Aluno não encontrado.")
 
         aluno.necessidades_especiais = aprovado
+        aluno.pnee_status = "approved" if aprovado else "rejected"
         self.aluno_repository.update(aluno)
 
         u = self.session.get(Usuario, aluno.id)

@@ -58,6 +58,11 @@ class SolicitacaoService:
                 status_code=403,
                 detail="Somente alunos PNEE (com necessidade educacional específica) podem solicitar Centros de Aprendizagem (CA).",
             )
+        if getattr(aluno, "pnee_status", "none") != "approved":
+            raise HTTPException(
+                status_code=403,
+                detail="Somente alunos PNEE com laudo aprovado podem solicitar Centros de Aprendizagem (CA).",
+            )
 
         disciplina = self.repository.get_disciplina_by_nome(dados.disciplina)
         if not disciplina:
@@ -119,6 +124,11 @@ class SolicitacaoService:
         aluno = self.aluno_repository.get_by_user_id(usuario_aluno.id)
         if not aluno:
             raise HTTPException(status_code=404, detail="Registro de aluno não encontrado")
+        if not aluno.necessidades_especiais or getattr(aluno, "pnee_status", "none") != "approved":
+            raise HTTPException(
+                status_code=403,
+                detail="Somente alunos PNEE com laudo aprovado podem solicitar Centros de Aprendizagem (CA).",
+            )
 
         disciplina = self.repository.get_disciplina_by_nome(dados.disciplina)
         if not disciplina:

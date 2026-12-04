@@ -498,12 +498,12 @@ async def auth_suap(payload: AuthCode, session: SessionDep):
         # A declaração de PNEE vem da complementação de perfil (validada pelo
         # mediador). O SUAP só pode PROMOVER para True; nunca sobrescrevemos para
         # False, para não apagar a autodeclaração do aluno a cada login.
-        if necessidades_especiais and not aluno.necessidades_especiais:
-            aluno.necessidades_especiais = True
+        if necessidades_especiais and aluno.pnee_status == "none":
+            aluno.pnee_status = "pending"
             session.add(aluno)
             session.commit()
 
-        # Valor efetivo de PNEE do aluno (fonte local, validada pelo mediador).
+        # O campo aprovado só muda após avaliação explícita do mediador/admin.
         necessidades_especiais = bool(aluno.necessidades_especiais)
 
         turma = _get_turma(turma_id) if turma_id else None

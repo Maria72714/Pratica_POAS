@@ -55,6 +55,7 @@ const Dashboard = () => {
   const nomeCompleto = usuario?.nome || "Aluno";
   const primeiroNome = nomeCompleto.split(" ")[0];
   const matricula = usuario?.matricula;
+  const pneeAprovado = !!usuario?.necessidades_especiais;
 
   useEffect(() => {
     if (!matricula) {
@@ -142,22 +143,24 @@ const Dashboard = () => {
 
         {/* Ações Rápidas Padronizadas */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <Link
-            to="/solicitar-atendimento"
-            className="flex items-center gap-3 bg-white border border-gray-200 hover:border-emerald-500 rounded-lg sm:rounded-xl p-4 shadow-sm hover:shadow-xs transition-all group"
-          >
-            <div className="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center group-hover:bg-emerald-600 group-hover:text-white transition-colors">
-              <FontAwesomeIcon icon={faPlus} className="w-4 h-4" />
-            </div>
-            <div>
-              <p className="text-sm font-semibold text-gray-800">
-                Nova Solicitação
-              </p>
-              <p className="text-xs text-gray-500">
-                Solicitar atendimento inclusivo
-              </p>
-            </div>
-          </Link>
+          {pneeAprovado && (
+            <Link
+              to="/solicitar-atendimento"
+              className="flex items-center gap-3 bg-white border border-gray-200 hover:border-emerald-500 rounded-lg sm:rounded-xl p-4 shadow-sm hover:shadow-xs transition-all group"
+            >
+              <div className="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center group-hover:bg-emerald-600 group-hover:text-white transition-colors">
+                <FontAwesomeIcon icon={faPlus} className="w-4 h-4" />
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-gray-800">
+                  Nova Solicitação
+                </p>
+                <p className="text-xs text-gray-500">
+                  Solicitar atendimento inclusivo
+                </p>
+              </div>
+            </Link>
+          )}
 
           <Link
             to="/Agendamentos"
@@ -209,12 +212,14 @@ const Dashboard = () => {
                 <p className="text-xs">
                   Nenhum atendimento agendado no momento.
                 </p>
-                <Link
-                  to="/solicitar-atendimento"
-                  className="mt-2 inline-block text-xs text-emerald-700 font-semibold hover:underline"
-                >
-                  Fazer uma solicitação
-                </Link>
+                {pneeAprovado && (
+                  <Link
+                    to="/solicitar-atendimento"
+                    className="mt-2 inline-block text-xs text-emerald-700 font-semibold hover:underline"
+                  >
+                    Fazer uma solicitação
+                  </Link>
+                )}
               </div>
             ) : (
               <div className="space-y-3">
@@ -314,12 +319,14 @@ const Dashboard = () => {
             {solicitacoesRecentes.length === 0 ? (
               <div className="text-center py-8 text-gray-400">
                 <p className="text-xs">Nenhuma solicitação registrada.</p>
-                <Link
-                  to="/solicitar-atendimento"
-                  className="mt-2 inline-block text-xs text-emerald-700 font-semibold hover:underline"
-                >
-                  Criar solicitação
-                </Link>
+                {pneeAprovado && (
+                  <Link
+                    to="/solicitar-atendimento"
+                    className="mt-2 inline-block text-xs text-emerald-700 font-semibold hover:underline"
+                  >
+                    Criar solicitação
+                  </Link>
+                )}
               </div>
             ) : (
               <div className="divide-y divide-gray-100">

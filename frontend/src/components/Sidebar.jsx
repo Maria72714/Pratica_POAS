@@ -3,7 +3,6 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faHouse,
   faCalendarDays,
-  faPlus,
   faClockRotateLeft,
 } from "@fortawesome/free-solid-svg-icons";
 import { useSidebar } from "../context/SidebarContext";
@@ -25,11 +24,6 @@ const Sidebar = ({ itensMenu, role = "aluno" }) => {
   const itens = itensMenu || [
     { texto: "Início", link: "/", icon: faHouse },
     { texto: "Meus Agendamentos", link: "/agendamentos", icon: faCalendarDays },
-    {
-      texto: "Solicitar Atendimento",
-      link: "/solicitar-atendimento",
-      icon: faPlus,
-    },
     { texto: "Histórico", link: "/historico", icon: faClockRotateLeft },
   ];
 

@@ -30,6 +30,7 @@ class PerfilAlunoResponse(BaseModel):
     perfil_completo: bool = True
     laudo_path: str | None = None
     disciplinas: list[str] = []
+    pnee_status: str = "none"
 
 
 @router.get("/cursos")
