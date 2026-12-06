@@ -48,8 +48,11 @@ export function buildGoogleCalendarUrl(agendamento) {
 export function abrirNoGoogleCalendar(agendamento) {
   const url = buildGoogleCalendarUrl(agendamento);
   if (!url) {
-    window.alert('Não foi possível gerar o link do calendário para este agendamento.');
-    return;
+    return {
+      ok: false,
+      erro: 'Não foi possível gerar o link do calendário para este agendamento.',
+    };
   }
   window.open(url, '_blank', 'noopener,noreferrer');
+  return { ok: true };
 }

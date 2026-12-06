@@ -16,6 +16,7 @@ import { faSpinner } from "@fortawesome/free-solid-svg-icons";
  */
 export default function Button({
   variant = "primary",
+  role = null,
   size = "md",
   loading = false,
   disabled = false,
@@ -29,13 +30,39 @@ export default function Button({
   const baseStyles =
     "font-semibold rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 inline-flex items-center justify-center gap-2";
 
+  const primaryStyles = {
+    aluno:
+      "bg-emerald-600 text-white hover:bg-emerald-700 active:bg-emerald-800 focus:ring-emerald-500",
+    professor:
+      "bg-blue-600 text-white hover:bg-blue-700 active:bg-blue-800 focus:ring-blue-500",
+    mediador:
+      "bg-amber-600 text-white hover:bg-amber-700 active:bg-amber-800 focus:ring-amber-500",
+    admin:
+      "bg-slate-700 text-white hover:bg-slate-800 active:bg-slate-900 focus:ring-slate-500",
+  };
+
+  const ghostStyles = {
+    aluno:
+      "text-emerald-700 hover:bg-emerald-50 active:bg-emerald-100 focus:ring-emerald-500",
+    professor:
+      "text-blue-700 hover:bg-blue-50 active:bg-blue-100 focus:ring-blue-500",
+    mediador:
+      "text-amber-700 hover:bg-amber-50 active:bg-amber-100 focus:ring-amber-500",
+    admin:
+      "text-slate-700 hover:bg-slate-100 active:bg-slate-200 focus:ring-slate-500",
+  };
+
+  const roleResolved = role || (typeof window !== "undefined" ? (
+    window.location.pathname.startsWith("/professor") ? "professor" :
+    window.location.pathname.startsWith("/mediador") ? "mediador" :
+    window.location.pathname.startsWith("/admin") ? "admin" : "aluno"
+  ) : "aluno");
+
   const variantStyles = {
-    primary:
-      "bg-emerald-600 text-white hover:bg-emerald-700 active:bg-emerald-800 disabled:opacity-50 focus:ring-emerald-500",
+    primary: `${primaryStyles[roleResolved] || primaryStyles.aluno} disabled:opacity-50`,
     secondary:
       "bg-slate-100 text-slate-800 hover:bg-slate-200 active:bg-slate-300 disabled:opacity-50 focus:ring-slate-400",
-    ghost:
-      "text-emerald-600 hover:bg-emerald-50 active:bg-emerald-100 disabled:opacity-50 focus:ring-emerald-500",
+    ghost: `${ghostStyles[roleResolved] || ghostStyles.aluno} disabled:opacity-50`,
     danger:
       "bg-red-600 text-white hover:bg-red-700 active:bg-red-800 disabled:opacity-50 focus:ring-red-500",
   };

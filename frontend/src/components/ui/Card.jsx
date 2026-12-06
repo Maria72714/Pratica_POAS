@@ -5,7 +5,7 @@ import React from 'react';
  */
 export function Card({ className = '', children, ...props }) {
   return (
-    <div className={`bg-white border border-slate-200 rounded-xl shadow-sm p-5 ${className}`} {...props}>
+    <div className={`bg-white border border-slate-200/80 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_rgba(15,23,42,0.035)] p-5 ${className}`} {...props}>
       {children}
     </div>
   );
@@ -18,10 +18,10 @@ export function CardHeader({ title, subtitle, action, className = '' }) {
   return (
     <div className={`mb-4 flex items-start justify-between gap-4 ${className}`}>
       <div>
-        {title && <h2 className="text-lg font-bold text-slate-800">{title}</h2>}
-        {subtitle && <p className="text-sm text-slate-500 mt-1">{subtitle}</p>}
+        {title && <h2 className="text-base sm:text-lg font-bold text-slate-800 tracking-tight">{title}</h2>}
+        {subtitle && <p className="text-sm text-slate-500 mt-1 leading-relaxed">{subtitle}</p>}
       </div>
-      {action && <div>{action}</div>}
+      {action && <div className="shrink-0">{action}</div>}
     </div>
   );
 }

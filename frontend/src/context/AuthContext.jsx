@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
-import { logoutUsuario as limparStorage } from "../services/api";
+import { logoutUsuario as limparStorage, parseJsonSeguro } from "../services/api";
 
 const AuthContext = createContext();
 
@@ -14,8 +14,11 @@ export function AuthProvider({ children }) {
       localStorage.getItem("suap_user") || localStorage.getItem("usuario");
 
     if (token && userData) {
-      setUser(JSON.parse(userData));
-      setIsLogged(true);
+      const usuario = parseJsonSeguro(userData, null);
+      if (usuario) {
+        setUser(usuario);
+        setIsLogged(true);
+      }
     }
 
     setLoading(false);

@@ -43,7 +43,39 @@ export default function Loading({
   telaInteira = false,
   className = "",
   minHeight,
+  role = null,
 }) {
+  const temas = {
+    aluno: {
+      anel: "border-t-emerald-600",
+      disco: "bg-emerald-600",
+    },
+    professor: {
+      anel: "border-t-blue-600",
+      disco: "bg-blue-600",
+    },
+    mediador: {
+      anel: "border-t-amber-600",
+      disco: "bg-amber-600",
+    },
+    admin: {
+      anel: "border-t-slate-700",
+      disco: "bg-slate-700",
+    },
+  };
+
+  const resolverRoleDaRota = () => {
+    if (typeof window === "undefined") return "aluno";
+    const path = window.location.pathname.toLowerCase();
+    if (path.startsWith("/professor")) return "professor";
+    if (path.startsWith("/mediador") || path === "/solicitacao-mediador")
+      return "mediador";
+    if (path.startsWith("/admin")) return "admin";
+    return "aluno";
+  };
+
+  const roleResolvido = role || resolverRoleDaRota();
+  const tema = temas[roleResolvido] || temas.aluno;
   const t = TAMANHOS[tamanho] || TAMANHOS.md;
   // Em tela inteira descontamos o cabeçalho do app (~6rem) para centralizar
   // o indicador na área visível, sem gerar barra de rolagem desnecessária.
@@ -61,12 +93,12 @@ export default function Loading({
       <div className={`relative flex items-center justify-center ${t.caixa}`}>
         {/* Anel de progresso discreto */}
         <span
-          className={`absolute inset-0 rounded-full ${t.anel} border-gray-200 border-t-emerald-600 animate-pratica-ring`}
+          className={`absolute inset-0 rounded-full ${t.anel} border-gray-200 ${tema.anel} animate-pratica-ring`}
         />
 
         {/* Logo do sistema */}
         <span
-          className={`flex items-center justify-center ${t.disco} rounded-full bg-emerald-600 animate-pratica-logo`}
+          className={`flex items-center justify-center ${t.disco} rounded-full ${tema.disco} animate-pratica-logo`}
         >
           <img
             src={LOGO_SRC}
