@@ -4,17 +4,15 @@
  * Design desktop: painel dividido (informações + formulário)
  */
 
-import React, { useState } from "react";
+import { useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faLock,
   faArrowRight,
   faChevronDown,
-  faUserCog,
   faUserPlus,
   faGear,
   faFileLines,
-  faArrowUpRightFromSquare,
   faHeart,
 } from "@fortawesome/free-solid-svg-icons";
 import { login } from "../services/suapAuth";
@@ -22,9 +20,10 @@ import { loginLocal, salvarUsuarioLocal } from "../services/api";
 import { setAccessToken } from "../services/httpClient";
 import { useAuth } from "../context/AuthContext";
 import { Navigate, useNavigate } from "react-router-dom";
+import { resolveRoleFromUser } from "../theme/roles";
 
 const Login = () => {
-  const { isLogged, loading, setAuthenticatedUser } = useAuth();
+  const { isLogged, loading, user, setAuthenticatedUser } = useAuth();
   const navigate = useNavigate();
 
   const [showDevLogin, setShowDevLogin] = useState(false);
@@ -34,6 +33,13 @@ const Login = () => {
   const [devError, setDevError] = useState("");
 
   if (!loading && isLogged) {
+    const role = resolveRoleFromUser(user);
+    if (role === "admin") return <Navigate to="/admin" replace />;
+    if (role === "mediador") return <Navigate to="/mediador" replace />;
+    if (role === "professor") return <Navigate to="/professor" replace />;
+    if (user && user.perfil_completo === false) {
+      return <Navigate to="/aluno/completar-perfil" replace />;
+    }
     return <Navigate to="/" replace />;
   }
 
@@ -54,7 +60,10 @@ const Login = () => {
         campus: "Caicó",
         tipo: data.tipo_usuario,
         tipo_usuario: data.tipo_usuario,
+        perfil_completo: data.perfil_completo ?? true,
         necessidades_especiais: data.necessidades_especiais ?? false,
+        pnee_status: data.pnee_status ?? "none",
+        tipo_necessidade: data.tipo_necessidade ?? null,
         curso: data.curso ?? null,
         id_turma: data.id_turma ?? null,
       };
@@ -87,11 +96,14 @@ const Login = () => {
   return (
     <>
       {/* Layout Mobile - Visível apenas em telas pequenas */}
-      <div className="lg:hidden min-h-screen bg-gradient-to-br from-emerald-700 via-emerald-800 to-emerald-900 p-4 flex flex-col justify-center relative">
+      <div className="lg:hidden min-h-screen bg-[linear-gradient(145deg,#064e3b,#047857_55%,#052e2b)] p-4 flex flex-col justify-center relative overflow-hidden">
+        <div className="pointer-events-none absolute -left-28 -top-20 h-72 w-72 rounded-full border-[44px] border-white/[0.04] login-float" />
+        <div className="pointer-events-none absolute -bottom-24 -right-20 h-64 w-64 rounded-full bg-emerald-300/[0.08] blur-2xl login-float-slow" />
+        <div className="pointer-events-none absolute inset-0 opacity-[0.08]" style={{ backgroundImage: 'linear-gradient(rgba(255,255,255,.18) 1px, transparent 1px), linear-gradient(90deg,rgba(255,255,255,.18) 1px, transparent 1px)', backgroundSize: '32px 32px' }} />
         {/* Ícone de acessibilidade no canto superior direito */}
 
         {/* Cartão principal centralizado */}
-        <div className="w-full max-w-sm mx-auto bg-white rounded-3xl shadow-2xl p-8 relative z-10">
+        <div className="w-full max-w-sm mx-auto bg-white/95 backdrop-blur-xl rounded-[28px] shadow-[0_24px_70px_rgba(2,44,34,0.28)] p-7 sm:p-8 relative z-10 login-enter">
           {/* Logo e título */}
           <div className="flex items-center gap-3 mb-8">
             <img
@@ -122,7 +134,7 @@ const Login = () => {
           {/* Botão SUAP */}
           <button
             onClick={login}
-            className="w-full flex items-center justify-center gap-3 bg-emerald-700 hover:bg-emerald-600 active:bg-emerald-800 text-white font-semibold py-4 px-6 rounded-2xl transition-all duration-200 shadow-lg mb-6"
+            className="login-sheen w-full flex items-center justify-center gap-3 bg-emerald-700 hover:bg-emerald-600 active:bg-emerald-800 text-white font-bold py-4 px-6 rounded-2xl transition-all duration-200 shadow-[0_12px_24px_rgba(4,120,87,0.22)] hover:-translate-y-0.5 mb-6 group"
           >
             <FontAwesomeIcon icon={faLock} className="w-5 h-5 flex-shrink-0" />
             <span>Entrar com SUAP</span>
@@ -132,7 +144,7 @@ const Login = () => {
             />
           </button>
           {/* Box informativo verde claro */}
-          <div className="flex items-start gap-3 p-4 bg-emerald-50 rounded-2xl border border-emerald-100 mb-6">
+          <div className="flex items-start gap-3 p-4 bg-[linear-gradient(135deg,#ecfdf5,#f0fdfa)] rounded-2xl border border-emerald-100 mb-6 shadow-sm">
             <div className="w-6 h-6 bg-emerald-600 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5">
               <span className="text-white text-xs font-bold">i</span>
             </div>
@@ -151,7 +163,7 @@ const Login = () => {
               onClick={() => setShowDevLogin(!showDevLogin)}
               className="flex-shrink mx-4 flex items-center gap-1.5 text-xs text-gray-500 hover:text-emerald-700 font-medium transition-colors"
             >
-              <span>Login Local (Dev)</span>
+              <span>Login Local (Mediador / Admin)</span>
               <FontAwesomeIcon
                 icon={faChevronDown}
                 className={`w-3.5 h-3.5 transition-transform ${showDevLogin ? "rotate-180" : ""}`}
@@ -210,7 +222,6 @@ const Login = () => {
               onClick={() => {
                 setShowDevLogin(true);
                 setMatricula("admin");
-                setSenha("123456");
               }}
               className="flex items-center justify-center gap-2 text-sm font-medium text-emerald-700 hover:text-emerald-800 transition-colors py-2"
             >
@@ -258,11 +269,17 @@ const Login = () => {
         </div>
       </div>
       {/* Layout Desktop - Visível apenas em telas grandes */}
-      <div className="hidden lg:flex min-h-screen bg-gradient-to-br from-emerald-900 via-emerald-800 to-emerald-950 items-center justify-center p-4 relative">
+      <div className="hidden lg:flex min-h-screen bg-[linear-gradient(135deg,#064e3b_0%,#047857_48%,#052e2b_100%)] items-center justify-center p-8 relative overflow-hidden">
+        <div className="pointer-events-none absolute -left-36 -top-36 h-[34rem] w-[34rem] rounded-full border-[64px] border-white/[0.035] login-float" />
+        <div className="pointer-events-none absolute -bottom-44 -right-20 h-[30rem] w-[30rem] rounded-full border-[52px] border-emerald-300/[0.05] login-float-slow" />
+        <div className="pointer-events-none absolute inset-0 opacity-[0.12]" style={{ backgroundImage: 'linear-gradient(rgba(255,255,255,.16) 1px, transparent 1px), linear-gradient(90deg,rgba(255,255,255,.16) 1px, transparent 1px)', backgroundSize: '44px 44px' }} />
         {/* Container principal com cantos arredondados */}
-        <div className="w-full max-w-5xl bg-white rounded-3xl shadow-2xl overflow-hidden flex flex-row relative z-10">
+        <div className="w-full max-w-6xl bg-white/95 backdrop-blur-xl rounded-[28px] shadow-[0_32px_100px_rgba(2,44,34,0.32)] overflow-hidden flex flex-row relative z-10 login-enter">
           {/* Painel Esquerdo - Verde escuro */}
-          <div className="w-1/2 bg-gradient-to-br from-emerald-800 to-emerald-900 p-14 flex flex-col justify-between">
+          <div className="w-[54%] relative overflow-hidden bg-[linear-gradient(145deg,#064e3b,#047857)] p-12 flex flex-col justify-between">
+            <div className="pointer-events-none absolute -right-24 -top-20 h-64 w-64 rounded-full border border-white/10" />
+            <div className="pointer-events-none absolute -right-10 -top-8 h-44 w-44 rounded-full border border-white/10" />
+
             {/* Logo */}
             <div className="flex items-center gap-4 mb-8">
               <img
@@ -282,8 +299,8 @@ const Login = () => {
 
             {/* Mensagem de boas-vindas */}
             <div className="mb-10">
-              <h2 className="text-3xl font-bold text-white mb-4 leading-tight">
-                Bem-vindo(a) de volta!
+              <h2 className="text-4xl font-bold text-white mb-4 leading-[1.12] tracking-tight">
+                Bem-vindo(a) ao pratiCA!
               </h2>
               <p className="text-emerald-100 text-lg leading-relaxed">
                 Plataforma de gerenciamento de Centro de Aprendizagem do IFRN
@@ -294,7 +311,7 @@ const Login = () => {
 
             {/* Lista de funcionalidades */}
             <div className="space-y-5">
-              <div className="flex items-center gap-4">
+              <div className="flex items-center gap-4 login-enter [animation-delay:180ms]">
                 <div className="w-12 h-12 bg-emerald-600/50 rounded-xl flex items-center justify-center flex-shrink-0 backdrop-blur-sm">
                   <FontAwesomeIcon
                     icon={faFileLines}
@@ -306,7 +323,7 @@ const Login = () => {
                 </span>
               </div>
 
-              <div className="flex items-center gap-4">
+              <div className="flex items-center gap-4 login-enter [animation-delay:260ms]">
                 <div className="w-12 h-12 bg-emerald-600/50 rounded-xl flex items-center justify-center flex-shrink-0 backdrop-blur-sm">
                   <FontAwesomeIcon
                     icon={faUserPlus}
@@ -318,7 +335,7 @@ const Login = () => {
                 </span>
               </div>
 
-              <div className="flex items-center gap-4">
+              <div className="flex items-center gap-4 login-enter [animation-delay:340ms]">
                 <div className="w-12 h-12 bg-emerald-600/50 rounded-xl flex items-center justify-center flex-shrink-0 backdrop-blur-sm">
                   <FontAwesomeIcon
                     icon={faHeart}
@@ -332,7 +349,7 @@ const Login = () => {
             </div>
           </div>
           {/* Painel Direito - Branco */}
-          <div className="w-1/2 bg-white p-14 flex flex-col justify-center">
+          <div className="w-[46%] bg-white p-12 flex flex-col justify-center">
             <div className="max-w-md mx-auto w-full">
               <h2 className="text-2xl font-bold text-gray-800 mb-2">
                 Entrar na plataforma
@@ -378,7 +395,7 @@ const Login = () => {
                   onClick={() => setShowDevLogin(!showDevLogin)}
                   className="flex-shrink mx-4 flex items-center gap-1.5 text-xs text-gray-500 hover:text-emerald-700 font-medium transition-colors"
                 >
-                  <span>Login Local</span>
+                  <span>Login Local (Mediador / Admin)</span>
                   <FontAwesomeIcon
                     icon={faChevronDown}
                     className={`w-3.5 h-3.5 transition-transform ${showDevLogin ? "rotate-180" : ""}`}
@@ -437,7 +454,6 @@ const Login = () => {
                   onClick={() => {
                     setShowDevLogin(true);
                     setMatricula("admin");
-                    setSenha("123456");
                   }}
                   className="flex items-center justify-center gap-2 text-xs font-semibold text-emerald-700 hover:text-emerald-800 transition-colors py-1"
                 >

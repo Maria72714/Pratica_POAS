@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { lerUsuarioLocal } from '../services/api';
 
 export default function DashboardAuth() {
   const navigate = useNavigate();
@@ -8,12 +9,12 @@ export default function DashboardAuth() {
   const [usuario, setUsuario] = useState(null);
 
   useEffect(() => {
-    const dados = localStorage.getItem('usuario') || localStorage.getItem('suap_user');
+    const dados = lerUsuarioLocal(null);
     if (!dados) {
       navigate('/login');
       return;
     }
-    setUsuario(JSON.parse(dados));
+    setUsuario(dados);
   }, [navigate]);
 
   function sair() {

@@ -15,7 +15,7 @@ import { abrirNoGoogleCalendar } from "../../utils/googleCalendar";
 import CalendarioAtendimentos from "../../components/CalendarioAtendimentos";
 import {
   buscarAtendimentos,
-  editarAtendimento,
+  cancelarAtendimento,
 } from "../../services/aluno/agendamento";
 import {
   buscarSolicitacoes,
@@ -25,6 +25,19 @@ import ChatAtendimento from "../../components/ChatAtendimento";
 import PageShell from "../../components/ui/PageShell";
 import PageHeader from "../../components/ui/PageHeader";
 import Loading from "../../components/ui/Loading";
+import ConfirmModal from "../../components/ui/ConfirmModal";
+import { useToast } from "../../context/ToastContext";
+import {
+  normalizarStatusAtendimento,
+  classeBadgeStatus,
+} from "../../utils/statusAtendimento";
+
+function formatarDataBR(iso) {
+  if (!iso) return "Data a definir";
+  const [ano, mes, dia] = String(iso).split("T")[0].split("-");
+  if (ano && mes && dia) return `${dia}/${mes}/${ano}`;
+  return iso;
+}
 
 function formatarHorario(inicio, termino) {
   const corta = (v) => (v ? String(v).slice(0, 5) : "");
@@ -34,6 +47,7 @@ function formatarHorario(inicio, termino) {
 
 const Agendamentos = () => {
   const navigate = useNavigate();
+  const toast = useToast();
   const [agendamentos, setAgendamentos] = useState([]);
   const [carregando, setCarregando] = useState(true);
 
@@ -41,6 +55,8 @@ const Agendamentos = () => {
   const [modoVisualizacao, setModoVisualizacao] = useState("calendario"); // 'calendario' ou 'lista'
   const [chatAtendimentoId, setChatAtendimentoId] = useState(null);
   const [chatTitulo, setChatTitulo] = useState("Chat do Atendimento");
+  const [modalCancelar, setModalCancelar] = useState(null); // item id
+  const [cancelando, setCancelando] = useState(false);
 
   useEffect(() => {
     const dadosUsuario =
@@ -84,12 +100,7 @@ const Agendamentos = () => {
               item.disciplina ||
               "Atendimento",
             tipo: item.tipo_atendimento || "TAI",
-            status:
-              item.status === "Agendado" || item.status === "AGENDADO"
-                ? "Confirmado"
-                : item.status === "CONCLUIDO" || item.status === "Concluído"
-                  ? "Concluído"
-                  : item.status,
+            status: normalizarStatusAtendimento(item.status),
             data: item.data_atendimento
               ? String(item.data_atendimento).split("T")[0]
               : "",
@@ -113,26 +124,22 @@ const Agendamentos = () => {
             item.data_preferencial || item.data || item.data_atendimento;
           if (dataSol) {
             const dataIso = String(dataSol).split("T")[0];
-            const statusNorm =
-              item.status === "Aprovado" || item.status === "APROVADA"
-                ? "Confirmado"
-                : item.status === "Pendente" || item.status === "PENDENTE"
-                  ? "Pendente"
-                  : item.status;
+            const statusNorm = normalizarStatusAtendimento(item.status);
 
-            const jaExiste = formatados.some(
-              (f) =>
-                f.data === dataIso &&
-                f.disciplina
-                  .toLowerCase()
-                  .includes(
-                    (
-                      item.disciplina ||
-                      item.disciplina_nome ||
-                      ""
-                    ).toLowerCase(),
-                  ),
-            );
+            const discSol = (
+              item.disciplina ||
+              item.disciplina_nome ||
+              ""
+            )
+              .trim()
+              .toLowerCase();
+            const jaExiste =
+              Boolean(discSol) &&
+              formatados.some(
+                (f) =>
+                  f.data === dataIso &&
+                  f.disciplina.toLowerCase().includes(discSol),
+              );
             if (!jaExiste) {
               formatados.push({
                 id: `sol-${item.id}`,
@@ -158,15 +165,19 @@ const Agendamentos = () => {
     }
   }, []);
 
-  const handleCancelarAgendamento = async (id) => {
-    if (!window.confirm("Tem certeza que deseja cancelar este agendamento?"))
-      return;
+  const handleCancelarAgendamento = (id) => {
+    setModalCancelar(id);
+  };
 
+  const confirmarCancelamento = async () => {
+    if (!modalCancelar) return;
+    const id = modalCancelar;
+    setCancelando(true);
     try {
       const idStr = String(id);
       if (idStr.startsWith("atend-")) {
         const atendimentoId = idStr.replace("atend-", "");
-        await editarAtendimento(atendimentoId, { status: "Cancelado" });
+        await cancelarAtendimento(atendimentoId);
       } else if (idStr.startsWith("sol-")) {
         const solicitacaoId = idStr.replace("sol-", "");
         await editarSolicitacao(solicitacaoId, { status: "Cancelado" });
@@ -176,9 +187,13 @@ const Agendamentos = () => {
           item.id === id ? { ...item, status: "Cancelado" } : item,
         ),
       );
+      toast.success("Agendamento cancelado com sucesso.");
+      setModalCancelar(null);
     } catch (e) {
       console.error(e);
-      alert(e?.message || "Não foi possível cancelar. Tente novamente.");
+      toast.error(e?.message || "Não foi possível cancelar. Tente novamente.");
+    } finally {
+      setCancelando(false);
     }
   };
 
@@ -206,14 +221,17 @@ const Agendamentos = () => {
   const handleAbrirChat = (item) => {
     if (!item) return;
     let numId = null;
-    if (typeof item.id === "number") numId = item.id;
-    else if (typeof item.id === "string") {
-      const clean = item.id.replace("atend-", "").replace("sol-", "");
+    if (typeof item.id === "number") {
+      numId = item.id;
+    } else if (typeof item.id === "string" && item.id.startsWith("atend-")) {
+      const clean = item.id.replace("atend-", "");
       if (clean && !isNaN(clean)) numId = parseInt(clean, 10);
     }
     if (numId) {
       setChatAtendimentoId(numId);
       setChatTitulo(item.disciplina || item.assunto || "Atendimento TAI");
+    } else {
+      toast.info("O chat fica disponível assim que a solicitação for aprovada pelo professor.");
     }
   };
 
@@ -341,17 +359,9 @@ const Agendamentos = () => {
                       </span>
                     )}
                     <span
-                      className={`text-[11px] font-semibold px-2 py-0.5 rounded ${
-                        item.status === "Confirmado"
-                          ? "bg-emerald-100 text-emerald-800"
-                          : item.status === "Pendente"
-                            ? "bg-amber-100 text-amber-800"
-                            : item.status === "Cancelado"
-                              ? "bg-red-100 text-red-800"
-                              : "bg-gray-100 text-gray-800"
-                      }`}
+                      className={`text-[11px] font-semibold px-2 py-0.5 rounded ${classeBadgeStatus(item.status)}`}
                     >
-                      {item.status}
+                      {normalizarStatusAtendimento(item.status)}
                     </span>
                   </div>
 
@@ -372,7 +382,7 @@ const Agendamentos = () => {
                         icon={faCalendarDays}
                         className="w-4 h-4 text-gray-400 shrink-0"
                       />
-                      <span>{item.data}</span>
+                      <span>{formatarDataBR(item.data)}</span>
                     </div>
 
                     <div className="flex items-center gap-1.5">
@@ -417,7 +427,10 @@ const Agendamentos = () => {
                   {abaAtiva === "proximos" && (
                     <div className="flex items-center gap-3 pt-1">
                       <button
-                        onClick={() => abrirNoGoogleCalendar(item)}
+                        onClick={() => {
+                          const res = abrirNoGoogleCalendar(item);
+                          if (!res.ok) toast.error(res.erro);
+                        }}
                         className="flex-1 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-semibold rounded-lg transition-colors flex items-center justify-center gap-1.5"
                       >
                         <FontAwesomeIcon
@@ -515,6 +528,18 @@ const Agendamentos = () => {
           onFechar={() => setChatAtendimentoId(null)}
         />
       )}
+
+      <ConfirmModal
+        open={Boolean(modalCancelar)}
+        title="Cancelar agendamento?"
+        description="Esta ação cancelará sua participação neste atendimento/solicitação. Deseja continuar?"
+        confirmLabel="Sim, cancelar"
+        cancelLabel="Voltar"
+        variant="danger"
+        loading={cancelando}
+        onConfirm={confirmarCancelamento}
+        onClose={() => setModalCancelar(null)}
+      />
     </PageShell>
   );
 };

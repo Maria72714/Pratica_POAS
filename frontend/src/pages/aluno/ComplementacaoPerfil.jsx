@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCheck, faUpload } from "@fortawesome/free-solid-svg-icons";
 import { useNavigate } from "react-router-dom";
-import { completarPerfil } from "../../services/api";
+import { completarPerfil, lerUsuarioLocal } from "../../services/api";
+import { useToast } from "../../context/ToastContext";
 
 const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@escolar\.ifrn\.edu\.br$/;
 
@@ -28,10 +29,12 @@ function anoIngressoDaMatricula(matricula) {
 
 export default function ComplementacaoPerfil() {
   const navigate = useNavigate();
+  const toast = useToast();
 
   const [usuario, setUsuario] = useState(null);
   const [email, setEmail] = useState("");
   const [turmaId, setTurmaId] = useState("");
+  const [mostrarTodosTurnos, setMostrarTodosTurnos] = useState(false);
   const [isTai, setIsTai] = useState(false);
   const [tipoNecessidade, setTipoNecessidade] = useState("");
   const [laudo, setLaudo] = useState(null);
@@ -39,13 +42,11 @@ export default function ComplementacaoPerfil() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    const dados =
-      localStorage.getItem("usuario") || localStorage.getItem("suap_user");
-    if (!dados) {
+    const parsed = lerUsuarioLocal(null);
+    if (!parsed) {
       navigate("/login", { replace: true });
       return;
     }
-    const parsed = JSON.parse(dados);
     if (parsed.perfil_completo) {
       navigate("/", { replace: true });
       return;
@@ -110,6 +111,10 @@ export default function ComplementacaoPerfil() {
       setErro("Selecione o tipo de necessidade educacional específica.");
       return;
     }
+    if (isTai && !laudo) {
+      setErro("Anexe o laudo médico ou comprovante para solicitar validação PNEE.");
+      return;
+    }
 
     setLoading(true);
     try {
@@ -126,6 +131,11 @@ export default function ComplementacaoPerfil() {
       localStorage.setItem(
         "suap_token_expiry",
         String(Date.now() + 24 * 60 * 60 * 1000),
+      );
+      toast.success(
+        isTai
+          ? "Perfil salvo! Seu laudo foi enviado para análise do Mediador/Administrador."
+          : "Cadastro concluído com sucesso!",
       );
       navigate("/", { replace: true });
     } catch (err) {
@@ -217,21 +227,33 @@ export default function ComplementacaoPerfil() {
               matrícula.
             </p>
 
-            {turmasPorTurno[turnoAlunoAtual] && (
-              <div className="mb-3">
-                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
-                  Seu turno: {TURNO_LABEL[turnoAlunoAtual]}
-                </p>
+            {todasTurmas.length > 0 && (
+              <div className="mb-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">
+                    {mostrarTodosTurnos
+                      ? "Todas as turmas disponíveis"
+                      : `Turno sugerido: ${TURNO_LABEL[turnoAlunoAtual] || turnoAlunoAtual}`}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setMostrarTodosTurnos((v) => !v)}
+                    className="text-xs text-emerald-700 hover:underline font-medium"
+                  >
+                    {mostrarTodosTurnos ? "Ver apenas turno sugerido" : "Ver todos os turnos"}
+                  </button>
+                </div>
                 <div className="flex flex-wrap gap-2">
                   <select
-                    name=""
-                    id=""
                     value={turmaId}
                     onChange={(e) => setTurmaId(e.target.value)}
                     className="w-full px-4 py-2.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600"
                   >
                     <option value="">Selecione a turma</option>
-                    {turmasPorTurno[turnoAlunoAtual]?.map((t) => (
+                    {(mostrarTodosTurnos || !turmasPorTurno[turnoAlunoAtual]
+                      ? todasTurmas
+                      : turmasPorTurno[turnoAlunoAtual]
+                    ).map((t) => (
                       <option key={t.id} value={t.id}>
                         {t.label}
                       </option>
@@ -270,9 +292,10 @@ export default function ComplementacaoPerfil() {
                 </span>
                 <p className="text-xs text-emerald-700 mt-1 leading-relaxed">
                   Marque esta opção se você possui necessidade educacional
-                  específica e necessita de atendimento TAI. Sua solicitação
-                  será enviada para validação do Administrador. Enquanto
-                  aguarda, você acessa e solicita atendimentos normalmente.
+                  específica e necessita de atendimento TAI. Sua solicitação e laudo
+                  serão analisados pelo Mediador ou Administrador. Enquanto aguarda,
+                  você acessa a plataforma como aluno regular; após a aprovação, a
+                  opção de solicitar atendimentos TAI será liberada no seu menu.
                 </p>
               </div>
             </label>
@@ -360,7 +383,8 @@ export default function ComplementacaoPerfil() {
                 {/* Laudo */}
                 <div>
                   <p className="text-xs font-semibold text-emerald-800 uppercase tracking-wide mb-2">
-                    Anexar laudo médico ou comprovante (PDF ou imagem)
+                    Anexar laudo médico ou comprovante (PDF ou imagem){" "}
+                    <span className="text-red-500">*</span>
                   </p>
                   <label className="flex flex-col items-center justify-center w-full h-28 border-2 border-dashed border-emerald-300 rounded-xl cursor-pointer bg-white hover:bg-emerald-50/50 transition-colors">
                     <FontAwesomeIcon

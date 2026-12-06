@@ -9,23 +9,28 @@ import {
 import { useNavigate } from "react-router-dom";
 import {
   excluirSolicitacao,
-  editarSolicitacao,
   buscarSolicitacoes,
 } from "../../services/aluno/solicitacao";
 import PageShell from "../../components/ui/PageShell";
 import PageHeader from "../../components/ui/PageHeader";
+import ConfirmModal from "../../components/ui/ConfirmModal";
+import Loading from "../../components/ui/Loading";
+import { useToast } from "../../context/ToastContext";
 
 const STATUS_LABELS = {
+  PENDENTE: "Pendente",
+  APROVADO: "Aprovado",
+  RECUSADO: "Recusado",
+  CANCELADO: "Cancelado",
   AGENDADO: "Agendado",
   CONCLUIDO: "Concluído",
-  CANCELADO: "Cancelado",
   FALTA: "Falta",
 };
 
 function formatarData(data) {
   if (!data) return "Data não informada";
-
-  return new Date(`${data}T00:00:00`)
+  const iso = String(data).split("T")[0];
+  return new Date(`${iso}T00:00:00`)
     .toLocaleDateString("pt-BR", {
       day: "2-digit",
       month: "short",
@@ -77,42 +82,32 @@ function Icone({ tipo }) {
 
 export default function Historico() {
   const navigate = useNavigate();
+  const toast = useToast();
 
   const [status, setStatus] = useState("");
-  const [tipo, setTipo] = useState("");
-  const [modalidade, setModalidade] = useState("");
+  const [busca, setBusca] = useState("");
   const [solicitacoes, setSolicitacoes] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [modalExcluirId, setModalExcluirId] = useState(null);
+  const [excluindo, setExcluindo] = useState(false);
 
   function backDashboard() {
     navigate("/");
   }
-  async function handleExcluir(solicitacaoId) {
-    const confirmar = window.confirm(
-      "Tem certeza que deseja excluir esta solicitação de atendimento? Essa ação não pode ser desfeita.",
-    );
-    if (!confirmar) return;
 
+  async function confirmarExclusao() {
+    if (!modalExcluirId) return;
+    setExcluindo(true);
     try {
-      await excluirSolicitacao(solicitacaoId);
-      setSolicitacoes((atuais) => atuais.filter((a) => a.id !== solicitacaoId));
+      await excluirSolicitacao(modalExcluirId);
+      setSolicitacoes((atuais) => atuais.filter((a) => a.id !== modalExcluirId));
+      toast.success("Solicitação excluída com sucesso.");
+      setModalExcluirId(null);
     } catch (erro) {
       console.error(erro);
-      alert("Não foi possível excluir a solicitação. Tente novamente.");
-    }
-  }
-
-  async function handleEditar(solicitacaoId, dadosAtualizados) {
-    try {
-      await editarSolicitacao(solicitacaoId, dadosAtualizados);
-      setSolicitacoes((atuais) =>
-        atuais.map((a) =>
-          a.id === solicitacaoId ? { ...a, ...dadosAtualizados } : a,
-        ),
-      );
-    } catch (erro) {
-      console.error(erro);
-      alert("Não foi possível editar a solicitação. Tente novamente.");
+      toast.error(erro?.message || "Não foi possível excluir a solicitação. Tente novamente.");
+    } finally {
+      setExcluindo(false);
     }
   }
 
@@ -135,41 +130,35 @@ export default function Historico() {
     carregarHistorico();
   }, []);
 
-  const mapaStatusFiltro = {
-    Agendado: "AGENDADO",
-    Concluído: "CONCLUIDO",
-    Cancelado: "CANCELADO",
-  };
-
   const solicitacoesFiltradas = solicitacoes.filter((s) => {
     if (status) {
-      const alvo = mapaStatusFiltro[status] || normalizarStatus(status);
-      if (normalizarStatus(s.status) !== alvo) return false;
+      if (normalizarStatus(s.status) !== normalizarStatus(status)) return false;
     }
-    if (tipo) {
-      const t = (s.tipo_solicitacao || s.tipo || "TAI").toUpperCase();
-      if (t !== tipo.toUpperCase()) return false;
-    }
-    if (modalidade) {
-      const m = (s.modalidade || "").toLowerCase();
-      if (m && m !== modalidade.toLowerCase()) return false;
+    if (busca.trim()) {
+      const termo = busca.trim().toLowerCase();
+      const texto = [
+        s.disciplina_nome,
+        s.disciplina,
+        s.tipo_suporte,
+        s.professor_nome,
+        s.descricao,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      if (!texto.includes(termo)) return false;
     }
     return true;
   });
 
   const infoCA = {
     Total: solicitacoesFiltradas.length,
-    Concluídos: solicitacoesFiltradas.filter(
-      (a) => normalizarStatus(a.status) === "CONCLUIDO",
+    Aprovadas: solicitacoesFiltradas.filter(
+      (a) => normalizarStatus(a.status) === "APROVADO",
     ).length,
-    Agendados: solicitacoesFiltradas.filter(
-      (a) => normalizarStatus(a.status) === "AGENDADO",
+    Pendentes: solicitacoesFiltradas.filter(
+      (a) => normalizarStatus(a.status) === "PENDENTE",
     ).length,
-  };
-  const caData = {
-    status: ["Agendado", "Concluído", "Cancelado"],
-    tipos: ["TAL", "TAI"],
-    modalidades: ["Presencial", "Remoto", "Híbrido"],
   };
 
   return (
@@ -187,7 +176,7 @@ export default function Historico() {
             className="bg-white py-5 border rounded-2xl flex flex-col items-center font-sans shadow-sm"
           >
             <p
-              className={`font-bold text-2xl ${nome === "Total" ? "text-gray-800" : nome === "Concluídos" ? "text-green-600" : "text-yellow-600"}`}
+              className={`font-bold text-2xl ${nome === "Total" ? "text-gray-800" : nome === "Aprovadas" ? "text-emerald-600" : "text-amber-600"}`}
             >
               {valor}
             </p>
@@ -196,31 +185,25 @@ export default function Historico() {
         ))}
       </div>
 
-      <div className="py-4 px-3 grid grid-cols-1 sm:grid-cols-3 gap-3 border rounded-xl bg-white text-sm shadow-sm">
-        {Object.entries(caData).map(([nome, valor]) => (
-          <select
-            key={nome}
-            onChange={
-              nome == "status"
-                ? (e) => setStatus(e.target.value)
-                : nome == "tipos"
-                  ? (e) => setTipo(e.target.value)
-                  : (e) => setModalidade(e.target.value)
-            }
-            className="flex flex-col py-2 mx-2 border bg-white rounded-md p-2 shadow-sm focus:outline-none focus:border-green-600 focus:ring-[1px] focus:ring-green-600"
-          >
-            <option value="">
-              {nome === "modalidades"
-                ? "Todas as modalidades"
-                : `Todos os ${nome}`}
-            </option>
-            {valor.map((data) => (
-              <option key={data} value={data}>
-                {data}
-              </option>
-            ))}
-          </select>
-        ))}
+      <div className="py-4 px-4 grid grid-cols-1 sm:grid-cols-2 gap-3 border rounded-xl bg-white text-sm shadow-sm">
+        <input
+          type="text"
+          value={busca}
+          onChange={(e) => setBusca(e.target.value)}
+          placeholder="Buscar por disciplina, suporte ou professor..."
+          className="px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600"
+        />
+        <select
+          value={status}
+          onChange={(e) => setStatus(e.target.value)}
+          className="py-2 px-3 border border-gray-200 bg-white rounded-lg focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600"
+        >
+          <option value="">Todos os status</option>
+          <option value="Pendente">Pendente</option>
+          <option value="Aprovado">Aprovado</option>
+          <option value="Recusado">Recusado</option>
+          <option value="Cancelado">Cancelado</option>
+        </select>
       </div>
 
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -231,9 +214,7 @@ export default function Historico() {
         </div>
 
         {loading ? (
-          <div className="py-10 text-center text-sm text-slate-500">
-            Carregando solicitações...
-          </div>
+          <Loading texto="Carregando solicitações..." tamanho="sm" />
         ) : solicitacoesFiltradas.length === 0 ? (
           <div className="py-10 text-center text-sm font-semibold text-slate-500">
             Nenhum atendimento encontrado.
@@ -278,7 +259,15 @@ export default function Historico() {
                             "TAI"}
                         </span>
                         <span
-                          className={`rounded px-2 py-0.5 ${statusAtual === "CONCLUIDO" ? "bg-emerald-100 text-emerald-700" : statusAtual === "CANCELADO" || statusAtual === "FALTA" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-700"}`}
+                          className={`rounded px-2 py-0.5 ${
+                            statusAtual === "APROVADO" || statusAtual === "CONCLUIDO"
+                              ? "bg-emerald-100 text-emerald-700"
+                              : statusAtual === "RECUSADO" ||
+                                  statusAtual === "CANCELADO" ||
+                                  statusAtual === "FALTA"
+                                ? "bg-red-100 text-red-700"
+                                : "bg-amber-100 text-amber-700"
+                          }`}
                         >
                           {statusLabel}
                         </span>
@@ -293,7 +282,9 @@ export default function Historico() {
                       <span className="flex items-center gap-2">
                         <Icone tipo="calendario" />
                         {formatarData(
-                          solicitacao.data_solicitacao || solicitacao.data,
+                          solicitacao.data_preferencial ||
+                            solicitacao.data_solicitacao ||
+                            solicitacao.data,
                         )}
                       </span>
                       <span className="flex items-center gap-2">
@@ -315,25 +306,27 @@ export default function Historico() {
                       </div>
                     )}
                   </div>
-                  <div className="flex items-center gap-3 pt-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        navigate(`/solicitacoes/editar/${solicitacao.id}`)
-                      }
-                      className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-semibold rounded-lg transition-colors"
-                    >
-                      Editar Solicitação
-                    </button>
+                  {statusAtual === "PENDENTE" && (
+                    <div className="flex items-center gap-3 pt-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          navigate(`/solicitacoes/editar/${solicitacao.id}`)
+                        }
+                        className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-semibold rounded-lg transition-colors"
+                      >
+                        Editar Solicitação
+                      </button>
 
-                    <button
-                      type="button"
-                      onClick={() => handleExcluir(solicitacao.id)}
-                      className="px-4 py-2 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-semibold rounded-lg transition-colors"
-                    >
-                      Excluir
-                    </button>
-                  </div>
+                      <button
+                        type="button"
+                        onClick={() => setModalExcluirId(solicitacao.id)}
+                        className="px-4 py-2 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-semibold rounded-lg transition-colors"
+                      >
+                        Excluir
+                      </button>
+                    </div>
+                  )}
                 </article>
               );
             })}
@@ -348,6 +341,18 @@ export default function Historico() {
       >
         {"<"} Voltar ao dashboard
       </button>
+
+      <ConfirmModal
+        open={Boolean(modalExcluirId)}
+        title="Excluir solicitação?"
+        description="Tem certeza que deseja excluir esta solicitação de atendimento? Essa ação não pode ser desfeita."
+        confirmLabel="Sim, excluir"
+        cancelLabel="Cancelar"
+        variant="danger"
+        loading={excluindo}
+        onConfirm={confirmarExclusao}
+        onClose={() => setModalExcluirId(null)}
+      />
     </PageShell>
   );
 }

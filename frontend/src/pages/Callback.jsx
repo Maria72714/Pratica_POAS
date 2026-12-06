@@ -97,8 +97,32 @@ export default function Callback() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center text-slate-600">
-      Autenticando...
-    </div>
+    <main className="relative min-h-screen overflow-hidden flex items-center justify-center bg-[linear-gradient(145deg,#064e3b,#047857_55%,#052e2b)] px-6">
+      <div className="pointer-events-none absolute -left-32 -top-32 h-80 w-80 rounded-full border-[48px] border-white/[0.035]" />
+      <div className="pointer-events-none absolute inset-0 opacity-[0.10]" style={{ backgroundImage: 'linear-gradient(rgba(255,255,255,.18) 1px, transparent 1px), linear-gradient(90deg,rgba(255,255,255,.18) 1px, transparent 1px)', backgroundSize: '36px 36px' }} />
+
+      <section className="relative w-full max-w-sm rounded-[28px] border border-white/70 bg-white/95 px-8 py-10 text-center shadow-[0_24px_70px_rgba(2,44,34,0.28)] backdrop-blur-xl" role="status" aria-live="polite">
+        <div className="relative mx-auto flex h-24 w-24 items-center justify-center">
+          <span className="absolute inset-0 rounded-full border-[3px] border-emerald-100 border-t-emerald-600 animate-spin" />
+          <span className="absolute inset-3 rounded-full border border-emerald-200/70" />
+          <div className="relative flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-700 shadow-lg shadow-emerald-700/20">
+            <img src="/images/logo_branca_pratica_vetorizada.png" alt="" aria-hidden="true" className="h-10 w-10 object-contain animate-pulse" />
+          </div>
+        </div>
+
+        <h1 className="mt-6 text-xl font-bold text-slate-900">Autenticando no pratiCA</h1>
+        <p className="mt-2 text-sm leading-6 text-slate-500">Validando sua conta institucional e preparando sua área.</p>
+
+        <div className="mt-6 h-1.5 overflow-hidden rounded-full bg-emerald-100">
+          <div className="h-full w-1/3 rounded-full bg-emerald-600 animate-[auth-progress_1.6s_ease-in-out_infinite]" />
+        </div>
+
+        <div className="mt-4 flex items-center justify-center gap-1.5" aria-hidden="true">
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-bounce [animation-delay:-300ms]" />
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-bounce [animation-delay:-150ms]" />
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-bounce" />
+        </div>
+      </section>
+    </main>
   );
 }

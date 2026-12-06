@@ -28,9 +28,10 @@ import DetalhesCA from "./pages/ca/DetalhesCA";
 import MuralCA from "./pages/ca/MuralCA";
 
 import { AuthProvider } from "./context/AuthContext";
+import { ToastProvider } from "./context/ToastContext";
 import { resolveRoleFromUser, getRoleTheme } from "./theme/roles";
 import { SidebarProvider } from "./context/SidebarContext";
-import { fetchPerfilAluno, salvarUsuarioLocal } from "./services/api";
+import { fetchPerfilAluno, salvarUsuarioLocal, lerUsuarioLocal } from "./services/api";
 import {
   faHouse,
   faClipboardList,
@@ -51,11 +52,9 @@ function AppLayout({
   requerTai = false,
 }) {
   const navigate = useNavigate();
-  const [usuarioLogado, setUsuarioLogado] = React.useState(() => {
-    const dados =
-      localStorage.getItem("usuario") || localStorage.getItem("suap_user");
-    return dados ? JSON.parse(dados) : null;
-  });
+  const [usuarioLogado, setUsuarioLogado] = React.useState(() =>
+    lerUsuarioLocal(null),
+  );
 
   const role = resolveRoleFromUser(usuarioLogado);
   const isAlunoUser = role === "aluno";
@@ -94,9 +93,12 @@ function AppLayout({
       return;
     }
 
+    // Aluno não deve acessar áreas restritas a outros perfis.
     if (
       isAlunoUser &&
-      (path.startsWith("/professor") || path.startsWith("/admin"))
+      (path.startsWith("/professor") ||
+        path.startsWith("/admin") ||
+        path.startsWith("/mediador"))
     ) {
       navigate("/");
       return;
@@ -128,17 +130,62 @@ function AppLayout({
   ]);
 
   React.useEffect(() => {
-    if (!usuarioLogado?.matricula || usuarioLogado?.foto) return;
-    fetchPerfilAluno(usuarioLogado.matricula)
-      .then((perfil) => {
-        if (perfil.foto) {
-          const atualizado = { ...usuarioLogado, ...perfil };
-          salvarUsuarioLocal(atualizado);
-          setUsuarioLogado(atualizado);
-        }
-      })
-      .catch(() => {});
-  }, [usuarioLogado]);
+    const onUsuarioAtualizado = (e) => {
+      if (e?.detail) {
+        setUsuarioLogado(e.detail);
+      } else {
+        setUsuarioLogado(lerUsuarioLocal(null));
+      }
+    };
+    window.addEventListener("pratica:usuario-atualizado", onUsuarioAtualizado);
+    return () => {
+      window.removeEventListener("pratica:usuario-atualizado", onUsuarioAtualizado);
+    };
+  }, []);
+
+  React.useEffect(() => {
+    if (!isAlunoUser || !usuarioLogado?.matricula) return;
+
+    let ativo = true;
+    const sincronizarPerfil = () => {
+      fetchPerfilAluno(usuarioLogado.matricula)
+        .then((perfil) => {
+          if (!ativo || !perfil) return;
+          const dadosAtuais = (() => {
+            try {
+              return JSON.parse(
+                localStorage.getItem("usuario") ||
+                  localStorage.getItem("suap_user") ||
+                  "{}",
+              );
+            } catch {
+              return {};
+            }
+          })();
+          const mudou =
+            dadosAtuais.necessidades_especiais !== perfil.necessidades_especiais ||
+            dadosAtuais.pnee_status !== perfil.pnee_status ||
+            dadosAtuais.tipo_necessidade !== perfil.tipo_necessidade ||
+            dadosAtuais.perfil_completo !== perfil.perfil_completo ||
+            (!dadosAtuais.foto && perfil.foto);
+
+          if (mudou) {
+            const atualizado = { ...dadosAtuais, ...perfil };
+            salvarUsuarioLocal(atualizado);
+            setUsuarioLogado(atualizado);
+          }
+        })
+        .catch(() => {});
+    };
+
+    sincronizarPerfil();
+    const onFocus = () => sincronizarPerfil();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      ativo = false;
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [isAlunoUser, usuarioLogado?.matricula]);
 
   if (!usuarioLogado) return null;
 
@@ -165,14 +212,14 @@ function AppLayout({
       link: "/professor/atendimentos",
     },
     {
-      icon: faChalkboardUser,
-      texto: "Centros de Aprendizagem",
-      link: "/ca",
-    },
-    {
       icon: faPlus,
       texto: "Novo Atendimento",
       link: "/professor/atendimentos/novo",
+    },
+    {
+      icon: faChalkboardUser,
+      texto: "Centros de Aprendizagem",
+      link: "/ca",
     },
     {
       icon: faCircleInfo,
@@ -205,6 +252,15 @@ function AppLayout({
 
   const alunoMenu = [
     { icon: faHouse, texto: "Início", link: "/" },
+    ...(usuarioLogado?.necessidades_especiais
+      ? [
+          {
+            icon: faPlus,
+            texto: "Solicitar Atendimento",
+            link: "/solicitar-atendimento",
+          },
+        ]
+      : []),
     { icon: faCalendarDays, texto: "Meus Agendamentos", link: "/agendamentos" },
     { icon: faClockRotateLeft, texto: "Histórico", link: "/historico" },
     {
@@ -245,12 +301,12 @@ function AppLayout({
   };
 
   return (
-    <div className="flex min-h-screen bg-gray-50">
+    <div className="flex min-h-screen" data-role={role}>
       <SidebarProvider>
         <Sidebar itensMenu={menuAtivo} role={role} />
         <div className="flex-1 flex flex-col overflow-hidden lg:ml-0">
-          <Header usuario={usuarioInfo} />
-          <main className="flex-1 overflow-y-auto">{children}</main>
+          <Header usuario={usuarioInfo} role={role} />
+          <main className="flex-1 min-h-0 overflow-y-auto bg-transparent">{children}</main>
         </div>
       </SidebarProvider>
     </div>
@@ -259,9 +315,10 @@ function AppLayout({
 
 function App() {
   return (
-    <AuthProvider>
-      <BrowserRouter>
-        <Routes>
+    <ToastProvider>
+      <AuthProvider>
+        <BrowserRouter>
+          <Routes>
           {/* ── OAuth2 SUAP ──────────────────────────────────────────────── */}
           <Route path="/login" element={<Login />} />
           <Route path="/callback" element={<Callback />} />
@@ -295,14 +352,6 @@ function App() {
           />
           <Route
             path="/agendamentos"
-            element={
-              <AppLayout>
-                <Agendamentos />
-              </AppLayout>
-            }
-          />
-          <Route
-            path="/Agendamentos"
             element={
               <AppLayout>
                 <Agendamentos />
@@ -375,7 +424,7 @@ function App() {
             path="/mediador"
             element={
               <AppLayout isMediador={true}>
-                <DashboardMediador />
+                <DashboardMediador abaPadrao="laudos" />
               </AppLayout>
             }
           />
@@ -383,7 +432,7 @@ function App() {
             path="/mediador/solicitacoes"
             element={
               <AppLayout isMediador={true}>
-                <DashboardMediador />
+                <DashboardMediador abaPadrao="solicitacoes" />
               </AppLayout>
             }
           />
@@ -442,6 +491,7 @@ function App() {
         </Routes>
       </BrowserRouter>
     </AuthProvider>
+    </ToastProvider>
   );
 }
 

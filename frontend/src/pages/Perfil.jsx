@@ -1,18 +1,19 @@
 import { useState, useEffect } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
-  faCircleInfo,
   faShieldHalved,
   faChevronLeft,
   faRightFromBracket,
 } from "@fortawesome/free-solid-svg-icons";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
-import { atualizarPnee } from "../services/api";
+import { atualizarPnee, lerUsuarioLocal } from "../services/api";
+import { useToast } from "../context/ToastContext";
 
 const Perfil = () => {
   const navigate = useNavigate();
   const { logout } = useAuth();
+  const toast = useToast();
   const [usuario, setUsuario] = useState(null);
   const [pneeForm, setPneeForm] = useState({
     necessidades_especiais: false,
@@ -23,17 +24,21 @@ const Perfil = () => {
   const [pneeMsg, setPneeMsg] = useState(null);
 
   useEffect(() => {
-    const dados =
-      localStorage.getItem("usuario") || localStorage.getItem("suap_user");
-    if (dados) {
-      const parsed = JSON.parse(dados);
-      setUsuario(parsed);
-      setPneeForm((f) => ({
-        ...f,
-        necessidades_especiais: !!parsed.necessidades_especiais,
-        tipo_necessidade: parsed.tipo_necessidade || "",
-      }));
-    }
+    const ler = () => {
+      const parsed = lerUsuarioLocal(null);
+      if (parsed) {
+        setUsuario(parsed);
+        setPneeForm((f) => ({
+          ...f,
+          necessidades_especiais:
+            !!parsed.necessidades_especiais || parsed.pnee_status === "pending",
+          tipo_necessidade: parsed.tipo_necessidade || "",
+        }));
+      }
+    };
+    ler();
+    window.addEventListener("pratica:usuario-atualizado", ler);
+    return () => window.removeEventListener("pratica:usuario-atualizado", ler);
   }, []);
 
   const handleSair = () => {
@@ -43,6 +48,12 @@ const Perfil = () => {
 
   const handleSalvarPnee = async () => {
     if (!usuario?.matricula) return;
+    if (pneeForm.necessidades_especiais && !pneeForm.laudo && !usuario?.laudo_path) {
+      const msg = "Anexe um laudo médico ou comprovante para enviar para validação.";
+      setPneeMsg({ ok: false, texto: msg });
+      toast.warning(msg);
+      return;
+    }
     setSalvandoPnee(true);
     setPneeMsg(null);
     try {
@@ -56,30 +67,47 @@ const Perfil = () => {
       if (pneeForm.laudo) fd.append("laudo", pneeForm.laudo);
       const atualizado = await atualizarPnee(usuario.matricula, fd);
       setUsuario(atualizado);
-      setPneeMsg({ ok: true, texto: "Status PNEE atualizado com sucesso." });
+      const msg = atualizado.necessidades_especiais
+        ? "Status PNEE atualizado com sucesso."
+        : pneeForm.necessidades_especiais
+          ? "Solicitação enviada para validação do Mediador/Administrador."
+          : "Declaração PNEE atualizada.";
+      setPneeMsg({ ok: true, texto: msg });
+      toast.success(msg);
     } catch (err) {
-      setPneeMsg({
-        ok: false,
-        texto: err.message || "Não foi possível atualizar o status.",
-      });
+      const msg = err.message || "Não foi possível atualizar o status.";
+      setPneeMsg({ ok: false, texto: msg });
+      toast.error(msg);
     } finally {
       setSalvandoPnee(false);
     }
   };
 
-  const isMediador = usuario?.tipo === "mediador";
+  const isMediador = usuario?.tipo === "mediador" || usuario?.tipo_usuario === "mediador";
   const isProfessor =
-    usuario?.tipo === "professor" || usuario?.tipo_vinculo === "professor";
+    usuario?.tipo === "professor" ||
+    usuario?.tipo_usuario === "professor" ||
+    usuario?.tipo_vinculo === "professor";
+  const isAdmin = usuario?.tipo === "admin" || usuario?.tipo_usuario === "admin";
   const isAluno =
     !isMediador &&
     !isProfessor &&
-    (usuario?.is_aluno || usuario?.tipo_vinculo === "Aluno");
+    !isAdmin &&
+    (usuario?.is_aluno || usuario?.tipo_vinculo === "Aluno" || usuario?.tipo_usuario === "aluno");
   const pneeAtivo = !!usuario?.necessidades_especiais;
-  const papelFormatado = isMediador
-    ? "Mediador"
-    : isProfessor
-      ? "Professor"
-      : usuario?.tipo_vinculo || usuario?.tipo || "Aluno";
+  const pneeStatus = usuario?.pnee_status || (pneeAtivo ? "approved" : "none");
+  const urlFoto = usuario?.foto
+    ? usuario.foto.startsWith("http")
+      ? usuario.foto
+      : `https://suap.ifrn.edu.br${usuario.foto}`
+    : null;
+  const papelFormatado = isAdmin
+    ? "Administrador"
+    : isMediador
+      ? "Mediador"
+      : isProfessor
+        ? "Professor"
+        : usuario?.tipo_vinculo || usuario?.tipo || "Aluno";
 
   const iniciais = usuario?.nome
     ? usuario.nome
@@ -93,20 +121,53 @@ const Perfil = () => {
       ? "MD"
       : "U";
 
-  const bannerBg = isMediador
-    ? "bg-gradient-to-r from-[#4a1575] via-[#5b1f86] to-[#6b259d]"
-    : isProfessor
-      ? "bg-emerald-800"
-      : "bg-[#004d34]";
+  const perfilTheme = isAdmin
+    ? {
+        banner: "bg-gradient-to-r from-slate-800 via-slate-700 to-slate-600",
+        avatar: "bg-slate-700",
+        badge: "bg-slate-100 text-slate-700 border-slate-200",
+        alert: "bg-slate-50 border-slate-200 text-slate-700",
+        primary: "bg-slate-700 hover:bg-slate-800",
+        icon: "bg-slate-100 text-slate-700",
+      }
+    : isMediador
+      ? {
+          banner: "bg-gradient-to-r from-violet-900 via-violet-800 to-purple-700",
+          avatar: "bg-violet-700",
+          badge: "bg-violet-50 text-violet-700 border-violet-200",
+          alert: "bg-violet-50/70 border-violet-200 text-violet-800",
+          primary: "bg-violet-700 hover:bg-violet-800",
+          icon: "bg-violet-100 text-violet-700",
+        }
+      : isProfessor
+        ? {
+            banner: "bg-gradient-to-r from-blue-800 via-blue-700 to-cyan-700",
+            avatar: "bg-blue-700",
+            badge: "bg-blue-50 text-blue-700 border-blue-200",
+            alert: "bg-blue-50/70 border-blue-200 text-blue-700",
+            primary: "bg-blue-600 hover:bg-blue-700",
+            icon: "bg-blue-100 text-blue-700",
+          }
+        : {
+            banner: "bg-gradient-to-r from-emerald-800 via-emerald-700 to-teal-700",
+            avatar: "bg-emerald-700",
+            badge: "bg-emerald-50 text-emerald-700 border-emerald-200",
+            alert: "bg-emerald-50/70 border-emerald-200 text-emerald-700",
+            primary: "bg-emerald-700 hover:bg-emerald-800",
+            icon: "bg-emerald-100 text-emerald-700",
+          };
 
-  const avatarBg = isMediador
-    ? "bg-purple-800"
-    : isProfessor
-      ? "bg-emerald-800"
-      : "bg-[#1d4d38]";
+  const {
+    banner: bannerBg,
+    avatar: avatarBg,
+    badge: badgeTheme,
+    alert: alertTheme,
+    primary: primaryTheme,
+    icon: iconTheme,
+  } = perfilTheme;
 
   return (
-    <div className="flex-1 bg-gray-100 min-h-screen p-8 overflow-y-auto">
+    <div className="flex-1 min-h-screen p-4 sm:p-6 lg:p-8 overflow-y-auto bg-transparent">
       <div className="max-w-4xl mx-auto space-y-6">
         {/* Cabeçalho da Página */}
         <div>
@@ -131,9 +192,9 @@ const Perfil = () => {
                 <div
                   className={`w-24 h-24 rounded-2xl ${avatarBg} border-4 border-white flex items-center justify-center text-white text-2xl font-bold shadow-md overflow-hidden`}
                 >
-                  {usuario?.foto ? (
+                  {urlFoto ? (
                     <img
-                      src={usuario.foto}
+                      src={urlFoto}
                       alt="Foto de Perfil"
                       className="w-full h-full object-cover"
                     />
@@ -145,7 +206,7 @@ const Perfil = () => {
 
               {/* Badge de Vínculo */}
               <span
-                className={`font-semibold text-xs px-3 py-1 rounded-full border ${isMediador ? "bg-purple-50 text-purple-700 border-purple-200" : "bg-gray-100 text-gray-600 border-gray-200"}`}
+                className={`font-semibold text-xs px-3 py-1 rounded-full border ${badgeTheme}`}
               >
                 {papelFormatado}
               </span>
@@ -196,21 +257,6 @@ const Perfil = () => {
           </div>
         </div>
 
-        {/* Alerta Informativo */}
-        <div
-          className={`border rounded-xl p-4 flex items-start gap-3 text-xs ${isMediador ? "bg-purple-50/60 border-purple-200/60 text-purple-800" : "bg-blue-50/60 border-blue-200/60 text-blue-700"}`}
-        >
-          <FontAwesomeIcon
-            icon={faCircleInfo}
-            className="w-5 h-5 shrink-0 mt-0.5"
-          />
-          <p className="leading-relaxed">
-            {isMediador
-              ? "Perfil cadastrado na plataforma pratiCA para acompanhamento e suporte inclusivo aos estudantes."
-              : "Seus dados de conta e credenciais estão integrados à plataforma pratiCA."}
-          </p>
-        </div>
-
         {/* Status PNEE do Aluno */}
         {isAluno && (
           <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5 space-y-4">
@@ -224,90 +270,101 @@ const Perfil = () => {
                 </h3>
                 <p className="text-xs text-gray-500 mt-0.5">
                   {pneeAtivo
-                    ? "Você está registrado como PNEE e pode solicitar Centros de Aprendizagem (CA)."
-                    : "Somente alunos PNEE podem solicitar CA. Declare abaixo e, se possível, anexe o laudo."}
+                    ? "Seu cadastro PNEE está aprovado e a solicitação de atendimento TAI está liberada no menu."
+                    : pneeStatus === "pending"
+                      ? "Seu laudo foi enviado e aguarda aprovação do Mediador ou Administrador."
+                      : pneeStatus === "rejected"
+                        ? "Sua solicitação anterior não foi aprovada. Anexe um novo laudo para reanálise."
+                        : "Somente alunos PNEE aprovados podem solicitar atendimento TAI. Declare abaixo e anexe seu laudo para validação."}
                 </p>
               </div>
               <span
-                className={`shrink-0 font-semibold text-xs px-3 py-1 rounded-full border ${pneeAtivo ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-gray-100 text-gray-600 border-gray-200"}`}
+                className={`shrink-0 font-semibold text-xs px-3 py-1 rounded-full border ${
+                  pneeAtivo
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                    : pneeStatus === "pending"
+                      ? "bg-violet-50 text-violet-700 border-violet-200"
+                      : pneeStatus === "rejected"
+                        ? "bg-red-50 text-red-700 border-red-200"
+                        : "bg-gray-100 text-gray-600 border-gray-200"
+                }`}
               >
-                {pneeAtivo ? "PNEE ativo" : "Não PNEE"}
+                {pneeAtivo
+                  ? "PNEE aprovado"
+                  : pneeStatus === "pending"
+                    ? "Em análise"
+                    : pneeStatus === "rejected"
+                      ? "Não aprovado"
+                      : "Aluno regular"}
               </span>
             </div>
 
-            <label className="flex items-center gap-2 text-sm text-gray-700">
-              <input
-                type="checkbox"
-                checked={pneeForm.necessidades_especiais}
-                onChange={(e) =>
-                  setPneeForm((f) => ({
-                    ...f,
-                    necessidades_especiais: e.target.checked,
-                  }))
-                }
-                className="w-4 h-4 rounded border-gray-300 text-emerald-700 focus:ring-emerald-600"
-              />
-              Sou aluno PNEE (necessidade educacional específica)
-            </label>
+            {isAluno && !pneeAtivo && (
+              <>
+                <label className="flex items-center gap-2 text-sm text-gray-700">
+                  <input
+                    type="checkbox"
+                    checked={pneeForm.necessidades_especiais}
+                    onChange={(e) =>
+                      setPneeForm((f) => ({
+                        ...f,
+                        necessidades_especiais: e.target.checked,
+                      }))
+                    }
+                    className="w-4 h-4 rounded border-gray-300 text-emerald-700 focus:ring-emerald-600"
+                  />
+                  Sou aluno PNEE (necessidade educacional específica)
+                </label>
 
-            {pneeForm.necessidades_especiais && (
-              <div className="space-y-3">
-                <input
-                  type="text"
-                  placeholder="Tipo de necessidade (opcional)"
-                  value={pneeForm.tipo_necessidade}
-                  onChange={(e) =>
-                    setPneeForm((f) => ({
-                      ...f,
-                      tipo_necessidade: e.target.value,
-                    }))
-                  }
-                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                />
-                <input
-                  type="file"
-                  accept=".pdf,.png,.jpg,.jpeg"
-                  onChange={(e) =>
-                    setPneeForm((f) => ({
-                      ...f,
-                      laudo: e.target.files?.[0] || null,
-                    }))
-                  }
-                  className="w-full text-xs text-gray-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-emerald-700 file:text-white file:text-xs file:font-semibold hover:file:bg-emerald-800"
-                />
-                <p className="text-[11px] text-gray-400">
-                  Laudo em PDF, PNG ou JPG (opcional). O Mediador pode validá-lo
-                  depois.
-                </p>
-              </div>
+                {pneeForm.necessidades_especiais && (
+                  <div className="space-y-3">
+                    <input
+                      type="text"
+                      placeholder="Tipo de necessidade (opcional)"
+                      value={pneeForm.tipo_necessidade}
+                      onChange={(e) =>
+                        setPneeForm((f) => ({
+                          ...f,
+                          tipo_necessidade: e.target.value,
+                        }))
+                      }
+                      className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    />
+                    <input
+                      type="file"
+                      accept=".pdf,.png,.jpg,.jpeg"
+                      onChange={(e) =>
+                        setPneeForm((f) => ({
+                          ...f,
+                          laudo: e.target.files?.[0] || null,
+                        }))
+                      }
+                      className="w-full text-xs text-gray-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-emerald-700 file:text-white file:text-xs file:font-semibold hover:file:bg-emerald-800"
+                    />
+                    <p className="text-[11px] text-gray-400">
+                      Laudo em PDF, PNG ou JPG (obrigatório para validação pelo Mediador/Administrador).
+                    </p>
+                  </div>
+                )}
+
+                {pneeMsg && (
+                  <p
+                    className={`text-xs font-medium ${pneeMsg.ok ? "text-emerald-700" : "text-red-600"}`}
+                  >
+                    {pneeMsg.texto}
+                  </p>
+                )}
+
+                <button
+                  onClick={handleSalvarPnee}
+                  disabled={salvandoPnee}
+                  className="w-full py-2.5 px-4 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white rounded-xl text-sm font-bold transition-colors"
+                >
+                  {salvandoPnee ? "Salvando..." : "Salvar status PNEE"}
+                </button>
+              </>
             )}
-
-            {pneeMsg && (
-              <p
-                className={`text-xs font-medium ${pneeMsg.ok ? "text-emerald-700" : "text-red-600"}`}
-              >
-                {pneeMsg.texto}
-              </p>
-            )}
-
-            <button
-              onClick={handleSalvarPnee}
-              disabled={salvandoPnee}
-              className="w-full py-2.5 px-4 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white rounded-xl text-sm font-bold transition-colors"
-            >
-              {salvandoPnee ? "Salvando..." : "Salvar status PNEE"}
-            </button>
           </div>
-        )}
-
-        {/* Botão de Complemento de Perfil para Professor */}
-        {isProfessor && (
-          <button
-            onClick={() => navigate("/professor/completar-perfil")}
-            className="w-full py-3.5 px-4 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition-all shadow-md"
-          >
-            <span>📚 Editar / Vincular Minhas Disciplinas e Turmas</span>
-          </button>
         )}
 
         {/* Botões de Ação Inferiores */}
