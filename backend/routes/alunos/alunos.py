@@ -1,11 +1,14 @@
+from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, UploadFile, File, Form, Depends
+from fastapi import APIRouter, UploadFile, File, Form, Depends, HTTPException
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from deps.auth import AuthUser, assert_self_or_roles, get_current_user, require_roles
 from deps.deps import SessionDep
-from services.aluno_service import AlunoService
+from models.users.aluno import Aluno
+from services.aluno_service import AlunoService, UPLOAD_DIR
 from utils.cache import cache_read
 
 router = APIRouter(tags=["Alunos"])
@@ -79,6 +82,7 @@ def listar_laudos_pnee(session: SessionDep, current_user: MediadorOuAdmin):
 
 class AvaliarLaudoInput(BaseModel):
     aprovado: bool
+    motivo: str | None = None
 
 
 @router.patch("/alunos/{aluno_id}/avaliar-laudo")
@@ -89,7 +93,36 @@ def avaliar_laudo_pnee(
     current_user: MediadorOuAdmin,
 ):
     """Aprova ou recusa o status de PNEE do aluno pelo Mediador."""
-    return AlunoService(session).avaliar_laudo_pnee(aluno_id=aluno_id, aprovado=payload.aprovado)
+    return AlunoService(session).avaliar_laudo_pnee(
+        aluno_id=aluno_id,
+        aprovado=payload.aprovado,
+        motivo=payload.motivo,
+    )
+
+
+@router.get("/alunos/{aluno_id}/laudo")
+def obter_laudo_aluno(
+    aluno_id: int,
+    session: SessionDep,
+    current: Annotated[AuthUser, Depends(get_current_user)],
+):
+    """Serve o laudo médico anexado pelo aluno.
+
+    Acesso restrito ao próprio aluno, ao mediador e ao admin. O arquivo deixou de
+    ser servido publicamente por conter dados sensíveis de saúde (LGPD).
+    """
+    if current.role not in {"mediador", "admin"} and current.id != aluno_id:
+        raise HTTPException(status_code=403, detail="Acesso negado a este laudo.")
+
+    aluno = session.get(Aluno, aluno_id)
+    if not aluno or not aluno.laudo_path:
+        raise HTTPException(status_code=404, detail="Laudo não encontrado.")
+
+    caminho = UPLOAD_DIR / Path(aluno.laudo_path).name
+    if not caminho.is_file():
+        raise HTTPException(status_code=404, detail="Arquivo do laudo não encontrado.")
+
+    return FileResponse(caminho)
 
 
 @router.get("/alunos/perfil/{matricula}", response_model=PerfilAlunoResponse, response_model_exclude_none=True)
@@ -107,6 +140,7 @@ def obter_perfil(
 async def completar_perfil(
     matricula: str,
     session: SessionDep,
+    current: Annotated[AuthUser, Depends(get_current_user)],
     email: str = Form(...),
     turma_id: str = Form(...),
     necessidades_especiais: bool = Form(False),
@@ -114,6 +148,8 @@ async def completar_perfil(
     foto: str | None = Form(None),
     laudo: UploadFile | None = File(None),
 ):
+    # Só o próprio aluno (ou mediador/admin) pode concluir/completar o perfil.
+    assert_self_or_roles(current, matricula, "admin", "mediador")
     return await AlunoService(session).completar_perfil(
         matricula=matricula,
         email=email,

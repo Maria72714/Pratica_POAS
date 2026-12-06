@@ -4,7 +4,7 @@ from datetime import date, time
 from typing import List, Optional, Annotated
 
 from deps.deps import SessionDep
-from deps.auth import AuthUser, get_current_user
+from deps.auth import AuthUser, get_current_user, require_roles, assert_self_or_roles
 from models.atendimento import Atendimento
 from services.atendimento_service import AtendimentoService
 from utils.cache import cache_read
@@ -55,22 +55,33 @@ class AtendimentoResponse(BaseModel):
 
 
 @router.get('/', response_model=list[Atendimento])
-def listar_atendimento(session: SessionDep):
+def listar_atendimento(session: SessionDep, current_user: Annotated[AuthUser, Depends(get_current_user)]):
     return AtendimentoService(session).listar_atendimentos()
+
+@router.get('/salas')
+@cache_read(ttl=60)
+def listar_salas_disponiveis(session: SessionDep, current_user: Annotated[AuthUser, Depends(get_current_user)]):
+    from sqlmodel import select
+    from models.sala import Sala
+    salas = session.exec(select(Sala).order_by(Sala.nome)).all()
+    return [{"id": s.id, "nome": s.nome} for s in salas]
 
 @router.get('/aluno/{matricula}')
 @cache_read(ttl=30)
-def listar_atendimentos_por_matricula(matricula: str, session: SessionDep):
+def listar_atendimentos_por_matricula(
+    matricula: str,
+    session: SessionDep,
+    current_user: Annotated[AuthUser, Depends(get_current_user)],
+):
+    assert_self_or_roles(current_user, matricula, "admin", "mediador", "professor")
     return AtendimentoService(session).listar_por_matricula(matricula)
-
-@router.get("/{atendimento_id}", response_model=Atendimento)
-def buscar_atendimento_por_id(atendimento_id: int, session: SessionDep):
-    return AtendimentoService(session).buscar_por_id(atendimento_id)
-
 
 @router.get('/mediador/tai')
 @cache_read(ttl=30)
-def listar_atendimentos_mediador_tai(session: SessionDep):
+def listar_atendimentos_mediador_tai(
+    session: SessionDep,
+    current_user: Annotated[AuthUser, Depends(require_roles("mediador", "admin"))],
+):
     """Lista todos os atendimentos do tipo TAI para o mediador acompanhar e acessar o chat."""
     from sqlmodel import select
     from models.associativas.aluno_atendimento import AlunoAtendimento
@@ -194,14 +205,31 @@ def listar_atendimentos_mediador_tai(session: SessionDep):
     return resultado
 
 
+@router.get("/{atendimento_id}", response_model=Atendimento)
+def buscar_atendimento_por_id(
+    atendimento_id: int,
+    session: SessionDep,
+    current_user: Annotated[AuthUser, Depends(get_current_user)],
+):
+    return AtendimentoService(session).buscar_por_id(atendimento_id)
+
+
 @router.post("/", response_model=AtendimentoResponse)
-def criar_atendimento(dados: AtendimentoCreateModel, session: SessionDep):
+def criar_atendimento(
+    dados: AtendimentoCreateModel,
+    session: SessionDep,
+    current_user: Annotated[AuthUser, Depends(require_roles("professor", "mediador", "admin"))],
+):
     return AtendimentoService(session).criar_atendimento(dados)
 
 
 @router.delete("/{atendimento_id}")
-def deletar_atendimento(atendimento_id: int, session: SessionDep):
-    return AtendimentoService(session).deletar_atendimento(atendimento_id)
+def deletar_atendimento(
+    atendimento_id: int,
+    session: SessionDep,
+    current_user: Annotated[AuthUser, Depends(require_roles("professor", "admin"))],
+):
+    return AtendimentoService(session).deletar_atendimento(atendimento_id, current_user=current_user)
 
 
 @router.patch("/{atendimento_id}")
@@ -233,7 +261,7 @@ def cancelar_atendimento(atendimento_id: int, session: SessionDep,
     # Validar status
     status_atual = atendimento.status
     status_valor = status_atual.value if hasattr(status_atual, "value") else str(status_atual)
-    if status_valor not in (StatusAtendimento.AGENDADO.value, "Confirmado"):
+    if status_valor != StatusAtendimento.AGENDADO.value:
         from fastapi import HTTPException
         raise HTTPException(
             status_code=400, 

@@ -636,8 +636,8 @@ def listar_avaliacoes(
     media, total = _estatisticas_avaliacao(session, atendimento_id)
 
     # A listagem individual (com nomes e comentários) é restrita ao professor
-    # responsável e administradores.
-    pode_ver_detalhes = current.role == "admin" or (
+    # responsável, mediadores e administradores.
+    pode_ver_detalhes = current.role in ("admin", "mediador") or (
         current.role == "professor" and atendimento.id_professor == current.id
     )
 

@@ -1,10 +1,10 @@
-from datetime import date
-from fastapi import APIRouter, Depends
+from datetime import date, time
+from fastapi import APIRouter, Depends, Body
 from pydantic import BaseModel
 from typing import Optional, Any, Annotated
 
 from deps.deps import SessionDep
-from deps.auth import AuthUser, get_current_user, require_roles
+from deps.auth import AuthUser, get_current_user, require_roles, assert_self_or_roles
 from models.solicitacao import Solicitacao
 from services.solicitacao_service import SolicitacaoService
 from utils.cache import cache_read
@@ -58,15 +58,29 @@ class DecidirSolicitacaoInput(BaseModel):
     status: str
     id_professor: Optional[Any] = None
     id_mediador: Optional[Any] = None
+    motivo: Optional[str] = None
+    data_atendimento: Optional[date] = None
+    horario_inicio: Optional[time] = None
+    horario_termino: Optional[time] = None
+    sala: Optional[str] = None
+    modalidade: Optional[str] = None
+    link_ca_online: Optional[str] = None
 
 
 class SelarSolicitacaoInput(BaseModel):
     id_mediador: Any
 
 
+class RemoverSeloInput(BaseModel):
+    motivo: Optional[str] = None
+
+
 @router.post('/', response_model=SolicitacaoResponse)
 def criar_solicitacao(dados: SolicitacaoCreateModel, session: SessionDep, 
                       current_user: Annotated[AuthUser, Depends(get_current_user)] = None):
+    # O aluno só pode criar solicitação para si; mediador/admin usam o endpoint
+    # dedicado (criar-por-aluno). Evita criar solicitações em nome de terceiros.
+    assert_self_or_roles(current_user, dados.matricula, "admin", "mediador")
     return SolicitacaoService(session).criar_solicitacao(dados)
 
 
@@ -80,6 +94,7 @@ def criar_solicitacao_por_mediador(dados: SolicitacaoCreatePorMediadorModel, ses
 @router.get("/aluno/{matricula}")
 async def listar_solicitacoes_aluno(matricula: str, session: SessionDep,
                                     current_user: Annotated[AuthUser, Depends(get_current_user)] = None):
+    assert_self_or_roles(current_user, matricula, "admin", "mediador", "professor")
     service = SolicitacaoService(session)
     # Se ainda faltar professor em alguma disciplina, tenta atualizar pelo SUAP
     # (usando o token guardado no login) antes de montar a resposta.
@@ -114,42 +129,60 @@ def selar_solicitacao(solicitacao_id: int, dados: SelarSolicitacaoInput, session
 
 
 @router.post("/{solicitacao_id}/remover-selo")
-def remover_selo_solicitacao(solicitacao_id: int, session: SessionDep,
-                             current_user: Annotated[AuthUser, Depends(require_roles("mediador", "admin"))] = None):
+def remover_selo_solicitacao(
+    solicitacao_id: int,
+    session: SessionDep,
+    dados: Optional[RemoverSeloInput] = Body(default=None),
+    current_user: Annotated[AuthUser, Depends(require_roles("mediador", "admin"))] = None,
+):
     """Remove o selo do mediador da solicitação."""
-    return SolicitacaoService(session).remover_selo_solicitacao(solicitacao_id)
+    return SolicitacaoService(session).remover_selo_solicitacao(
+        solicitacao_id,
+        motivo=dados.motivo if dados else None,
+    )
 
 
 @router.patch("/{solicitacao_id}/avaliar")
 @router.post("/{solicitacao_id}/avaliar")
 def avaliar_solicitacao(solicitacao_id: int, dados: DecidirSolicitacaoInput, session: SessionDep,
                         current_user: Annotated[AuthUser, Depends(require_roles("professor", "mediador", "admin"))] = None):
-    """O professor aprova ou recusa a solicitação, com ou sem o selo do mediador."""
+    """O professor aprova ou recusa a solicitação (após o selo do mediador), definindo data, horário e sala."""
     import logging
     logger = logging.getLogger(__name__)
     logger.info(f"Avaliar solicitação {solicitacao_id}: status={dados.status}, user={current_user.role if current_user else 'None'}")
-    
+
+    # Um professor sempre aprova/recusa em seu próprio nome (não pode assumir a
+    # identidade de outro professor passando id_professor no corpo).
+    id_professor = current_user.id if (current_user and current_user.role == "professor") else dados.id_professor
+
     return SolicitacaoService(session).decidir_solicitacao(
         solicitacao_id=solicitacao_id,
         status=dados.status,
-        id_professor=dados.id_professor,
+        id_professor=id_professor,
         id_mediador=dados.id_mediador,
+        motivo=dados.motivo,
+        data_atendimento=dados.data_atendimento,
+        horario_inicio=dados.horario_inicio,
+        horario_termino=dados.horario_termino,
+        sala=dados.sala,
+        modalidade=dados.modalidade,
+        link_ca_online=dados.link_ca_online,
     )
 
 
 @router.get("/{solicitacao_id}")
 def buscar_solicitacao_por_id(solicitacao_id: int, session: SessionDep,
-                              current_user: Annotated[AuthUser, Depends(get_current_user)] = None):
-    return SolicitacaoService(session).buscar_por_id(solicitacao_id)
+                              current_user: Annotated[AuthUser, Depends(get_current_user)]):
+    return SolicitacaoService(session).buscar_por_id(solicitacao_id, current_user=current_user)
 
 
 @router.patch("/{solicitacao_id}")
 def editar_solicitacao(solicitacao_id: int, dados: SolicitacaoUpdateModel, session: SessionDep,
-                       current_user: Annotated[AuthUser, Depends(get_current_user)] = None):
-    return SolicitacaoService(session).editar_solicitacao(solicitacao_id, dados)
+                       current_user: Annotated[AuthUser, Depends(get_current_user)]):
+    return SolicitacaoService(session).editar_solicitacao(solicitacao_id, dados, current_user=current_user)
 
 
 @router.delete("/{solicitacao_id}")
 def deletar_solicitacao(solicitacao_id: int, session: SessionDep,
-                        current_user: Annotated[AuthUser, Depends(get_current_user)] = None):
-    return SolicitacaoService(session).deletar_solicitacao(solicitacao_id)
+                        current_user: Annotated[AuthUser, Depends(get_current_user)]):
+    return SolicitacaoService(session).deletar_solicitacao(solicitacao_id, current_user=current_user)
