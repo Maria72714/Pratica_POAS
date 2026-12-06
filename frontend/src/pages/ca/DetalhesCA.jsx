@@ -24,8 +24,11 @@ import {
 import PageShell from "../../components/ui/PageShell";
 import PageHeader from "../../components/ui/PageHeader";
 import Loading from "../../components/ui/Loading";
+import ConfirmModal from "../../components/ui/ConfirmModal";
 import ChatAtendimento from "../../components/ChatAtendimento";
+import { useToast } from "../../context/ToastContext";
 import { resolveRoleFromUser } from "../../theme/roles";
+import { apiJson } from "../../services/httpClient";
 import {
   avaliarCA,
   buscarAvaliacoesCA,
@@ -46,10 +49,10 @@ const ROLE_LABEL = {
 };
 
 const ROLE_BADGE = {
-  professor: "bg-emerald-100 text-emerald-700",
-  mediador: "bg-violet-100 text-violet-700",
+  professor: "bg-blue-100 text-blue-700",
+  mediador: "bg-violet-100 text-violet-800 border border-violet-200",
   admin: "bg-slate-200 text-slate-700",
-  aluno: "bg-blue-100 text-blue-700",
+  aluno: "bg-emerald-100 text-emerald-700",
 };
 
 function formatarData(iso) {
@@ -117,6 +120,7 @@ function Estrelas({ valor = 0, interativo = false, onChange = null }) {
 export default function DetalhesCA() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const toast = useToast();
 
   const [usuario] = useState(() => {
     try {
@@ -147,6 +151,9 @@ export default function DetalhesCA() {
   const [concluindo, setConcluindo] = useState(false);
   const [processandoPresenca, setProcessandoPresenca] = useState(false);
   const [chatAberto, setChatAberto] = useState(false);
+  const [modalConcluir, setModalConcluir] = useState(false);
+  const [modalDesmarcar, setModalDesmarcar] = useState(false);
+  const [modalExcluirComId, setModalExcluirComId] = useState(null);
 
   const carregar = async () => {
     setCarregando(true);
@@ -183,18 +190,19 @@ export default function DetalhesCA() {
       setDados((prev) =>
         prev ? { ...prev, total_comentarios: (prev.total_comentarios || 0) + 1 } : prev,
       );
+      toast.success("Comentário publicado!");
     } catch (err) {
-      alert(err.message || "Não foi possível enviar o comentário.");
+      toast.error(err.message || "Não foi possível enviar o comentário.");
     } finally {
       setEnviandoComentario(false);
     }
   };
 
-  const removerComentario = async (comentarioId) => {
-    if (!window.confirm("Excluir este comentário?")) return;
+  const confirmarRemocaoComentario = async () => {
+    if (!modalExcluirComId) return;
     try {
-      await excluirComentarioCA(id, comentarioId);
-      setComentarios((prev) => prev.filter((c) => c.id !== comentarioId));
+      await excluirComentarioCA(id, modalExcluirComId);
+      setComentarios((prev) => prev.filter((c) => c.id !== modalExcluirComId));
       setDados((prev) =>
         prev
           ? {
@@ -203,15 +211,17 @@ export default function DetalhesCA() {
             }
           : prev,
       );
+      setModalExcluirComId(null);
+      toast.success("Comentário excluído.");
     } catch (err) {
-      alert(err.message || "Não foi possível excluir o comentário.");
+      toast.error(err.message || "Não foi possível excluir o comentário.");
     }
   };
 
   const enviarAvaliacao = async (e) => {
     e.preventDefault();
     if (!nota) {
-      alert("Selecione uma nota de 1 a 5 estrelas.");
+      toast.warning("Selecione uma nota de 1 a 5 estrelas.");
       return;
     }
     setEnviandoAvaliacao(true);
@@ -230,27 +240,30 @@ export default function DetalhesCA() {
       setAvaliacaoEnviada(true);
       setNota(0);
       setComentarioAvaliacao("");
+      toast.success("Avaliação registrada. Obrigado pelo feedback!");
     } catch (err) {
-      alert(err.message || "Não foi possível registrar a avaliação.");
+      toast.error(err.message || "Não foi possível registrar a avaliação.");
     } finally {
       setEnviandoAvaliacao(false);
     }
   };
 
-  const concluir = async () => {
-    if (
-      !window.confirm(
-        "Concluir este CA? Os alunos poderão avaliá-lo e o status não poderá ser alterado.",
-      )
-    ) {
-      return;
-    }
+  const confirmarConclusao = async (relatorioTexto) => {
     setConcluindo(true);
     try {
-      await concluirCA(id);
+      if (relatorioTexto) {
+        await apiJson(`/atendimentos/${id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ status: "Concluído", relatorio: relatorioTexto }),
+        });
+      } else {
+        await concluirCA(id);
+      }
+      setModalConcluir(false);
       await carregar();
+      toast.success("CA concluído! A avaliação foi liberada para os alunos.");
     } catch (err) {
-      alert(err.message || "Não foi possível concluir o CA.");
+      toast.error(err.message || "Não foi possível concluir o CA.");
     } finally {
       setConcluindo(false);
     }
@@ -261,21 +274,23 @@ export default function DetalhesCA() {
     try {
       await confirmarPresencaCA(id);
       await carregar();
+      toast.success("Presença confirmada neste CA!");
     } catch (err) {
-      alert(err.message || "Não foi possível confirmar a presença.");
+      toast.error(err.message || "Não foi possível confirmar a presença.");
     } finally {
       setProcessandoPresenca(false);
     }
   };
 
-  const desmarcarPresenca = async () => {
-    if (!window.confirm("Desmarcar sua presença neste CA?")) return;
+  const confirmarDesmarcarPresenca = async () => {
     setProcessandoPresenca(true);
     try {
       await cancelarPresencaCA(id);
+      setModalDesmarcar(false);
       await carregar();
+      toast.info("Presença desmarcada.");
     } catch (err) {
-      alert(err.message || "Não foi possível desmarcar a presença.");
+      toast.error(err.message || "Não foi possível desmarcar a presença.");
     } finally {
       setProcessandoPresenca(false);
     }
@@ -284,7 +299,7 @@ export default function DetalhesCA() {
   if (carregando) {
     return (
       <PageShell>
-        <Loading texto="Carregando CA..." telaInteira />
+        <Loading texto="Carregando CA..." telaInteira role={role} />
       </PageShell>
     );
   }
@@ -327,6 +342,20 @@ export default function DetalhesCA() {
     podeGerenciar && dataFutura && !concluido && !statusCancelado;
   const minhaAvaliacao = dados.minha_avaliacao;
 
+  const roleActionTheme = {
+    aluno: "bg-emerald-600 hover:bg-emerald-700",
+    professor: "bg-blue-600 hover:bg-blue-700",
+    mediador: "bg-violet-700 hover:bg-violet-800",
+    admin: "bg-slate-700 hover:bg-slate-800",
+  }[role];
+
+  const statusRoleTheme = {
+    aluno: "bg-emerald-100 text-emerald-800 border border-emerald-200",
+    professor: "bg-blue-100 text-blue-800 border border-blue-200",
+    mediador: "bg-amber-100 text-amber-800 border border-amber-200",
+    admin: "bg-slate-200 text-slate-800 border border-slate-300",
+  }[role];
+
   return (
     <PageShell>
       <PageHeader
@@ -354,8 +383,8 @@ export default function DetalhesCA() {
                 statusCancelado
                   ? "bg-red-100 text-red-700"
                   : concluido
-                    ? "bg-blue-100 text-blue-700"
-                    : "bg-emerald-100 text-emerald-700"
+                    ? "bg-slate-100 text-slate-700 border border-slate-200"
+                    : statusRoleTheme
               }`}
             >
               {dados.status}
@@ -367,7 +396,7 @@ export default function DetalhesCA() {
               </span>
             )}
             {dados.tem_selo && (
-              <span className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full font-bold bg-emerald-50 text-emerald-800 border border-emerald-300">
+              <span className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full font-bold border ${role === "admin" ? "bg-slate-100 text-slate-800 border-slate-300" : role === "mediador" ? "bg-violet-50 text-violet-800 border-violet-300" : role === "professor" ? "bg-blue-50 text-blue-800 border-blue-300" : "bg-emerald-50 text-emerald-800 border-emerald-300"}`}>
                 <FontAwesomeIcon icon={faShieldHalved} className="w-3 h-3" />
                 Selo do Mediador
               </span>
@@ -462,7 +491,7 @@ export default function DetalhesCA() {
               {role === "aluno" && dados.pode_desmarcar_presenca && (
                 <button
                   type="button"
-                  onClick={desmarcarPresenca}
+                  onClick={() => setModalDesmarcar(true)}
                   disabled={processandoPresenca}
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-bold transition-colors disabled:opacity-60"
                 >
@@ -477,9 +506,9 @@ export default function DetalhesCA() {
               {podeConcluir && (
                 <button
                   type="button"
-                  onClick={concluir}
+                  onClick={() => setModalConcluir(true)}
                   disabled={concluindo}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold transition-colors disabled:opacity-60"
+                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-white text-sm font-bold transition-colors disabled:opacity-60 ${roleActionTheme}`}
                 >
                   {concluindo ? (
                     <FontAwesomeIcon icon={faSpinner} spin className="w-4 h-4" />
@@ -496,7 +525,7 @@ export default function DetalhesCA() {
             <button
               type="button"
               onClick={() => setChatAberto(true)}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold transition-colors"
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-white text-sm font-bold transition-colors ${roleActionTheme}`}
             >
               <FontAwesomeIcon icon={faCommentDots} className="w-4 h-4" />
               Abrir chat do CA
@@ -598,7 +627,7 @@ export default function DetalhesCA() {
             <button
               type="submit"
               disabled={enviandoAvaliacao}
-              className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold transition-colors disabled:opacity-60"
+              className="inline-flex items-center gap-2 px-5 py-2 rounded-xl text-white text-sm font-bold transition-colors disabled:opacity-60"
             >
               {enviandoAvaliacao ? (
                 <FontAwesomeIcon icon={faSpinner} spin className="w-4 h-4" />
@@ -611,7 +640,9 @@ export default function DetalhesCA() {
         ) : (
           <p className="text-sm text-gray-400">
             {concluido
-              ? "Você não tem permissão para avaliar este CA."
+              ? role === "aluno"
+                ? "Apenas alunos inscritos ou participantes deste CA podem avaliá-lo."
+                : "Avaliações são enviadas pelos alunos participantes após a conclusão."
               : "A avaliação estará disponível após a conclusão do atendimento."}
           </p>
         )}
@@ -667,7 +698,7 @@ export default function DetalhesCA() {
                 key={c.id}
                 className="flex gap-3 bg-gray-50 rounded-xl p-3"
               >
-                <div className="w-8 h-8 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs font-bold shrink-0">
+                <div className={`w-8 h-8 rounded-full text-white flex items-center justify-center text-xs font-bold shrink-0 ${roleActionTheme}`}>
                   {(c.autor_nome || "U").charAt(0).toUpperCase()
                   }
                 </div>
@@ -686,7 +717,7 @@ export default function DetalhesCA() {
                     </span>
                     {c.proprio && (
                       <button
-                        onClick={() => removerComentario(c.id)}
+                        onClick={() => setModalExcluirComId(c.id)}
                         className="ml-auto text-gray-300 hover:text-red-500 transition-colors"
                         title="Excluir comentário"
                       >
@@ -715,7 +746,7 @@ export default function DetalhesCA() {
           <button
             type="submit"
             disabled={enviandoComentario || !novoComentario.trim()}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold transition-colors disabled:opacity-50"
+            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-white text-sm font-bold transition-colors disabled:opacity-50 ${roleActionTheme}`}
           >
             {enviandoComentario ? (
               <FontAwesomeIcon icon={faSpinner} spin className="w-4 h-4" />
@@ -735,6 +766,46 @@ export default function DetalhesCA() {
           onFechar={() => setChatAberto(false)}
         />
       )}
+
+      <ConfirmModal
+        open={modalConcluir}
+        title="Concluir este Centro de Aprendizagem?"
+        description="Após concluir, os alunos participantes serão notificados para avaliar o atendimento e o status não poderá mais ser alterado."
+        confirmLabel="Concluir CA"
+        cancelLabel="Cancelar"
+        variant="primary"
+        loading={concluindo}
+        showReason={true}
+        requireReason={false}
+        reasonLabel="Relatório do atendimento (opcional)"
+        reasonPlaceholder="Registre o que foi trabalhado ou observações para o histórico..."
+        initialReason={dados.relatorio || ""}
+        onConfirm={confirmarConclusao}
+        onClose={() => setModalConcluir(false)}
+      />
+
+      <ConfirmModal
+        open={modalDesmarcar}
+        title="Desmarcar presença neste CA?"
+        description="Você poderá confirmar presença novamente enquanto o atendimento estiver aberto."
+        confirmLabel="Sim, desmarcar"
+        cancelLabel="Voltar"
+        variant="danger"
+        loading={processandoPresenca}
+        onConfirm={confirmarDesmarcarPresenca}
+        onClose={() => setModalDesmarcar(false)}
+      />
+
+      <ConfirmModal
+        open={Boolean(modalExcluirComId)}
+        title="Excluir comentário?"
+        description="Tem certeza que deseja remover este comentário público?"
+        confirmLabel="Excluir"
+        cancelLabel="Cancelar"
+        variant="danger"
+        onConfirm={confirmarRemocaoComentario}
+        onClose={() => setModalExcluirComId(null)}
+      />
     </PageShell>
   );
 }

@@ -66,6 +66,14 @@ export default function MuralCA() {
     }
   });
   const role = resolveRoleFromUser(usuario);
+  const btnPrimary =
+    role === "mediador"
+      ? "bg-violet-700 hover:bg-violet-800 border-violet-700 text-white"
+      : role === "admin"
+        ? "bg-slate-800 hover:bg-slate-900 border-slate-800 text-white"
+        : role === "professor"
+          ? "bg-blue-600 hover:bg-blue-700 border-blue-600 text-white"
+          : "bg-emerald-600 hover:bg-emerald-700 border-emerald-600 text-white";
 
   const [cas, setCas] = useState([]);
   const [carregando, setCarregando] = useState(true);
@@ -108,6 +116,20 @@ export default function MuralCA() {
     });
   }, [cas, filtro, busca]);
 
+  const statusRoleThemes = {
+    aluno: "bg-emerald-100 text-emerald-800 border border-emerald-200",
+    professor: "bg-blue-100 text-blue-800 border border-blue-200",
+    mediador: "bg-violet-100 text-violet-800 border border-violet-200",
+    admin: "bg-slate-200 text-slate-800 border border-slate-300",
+  };
+
+  const seloRoleTheme = {
+    aluno: "bg-emerald-50 text-emerald-800 border-emerald-300",
+    professor: "bg-blue-50 text-blue-800 border-blue-300",
+    mediador: "bg-violet-50 text-violet-800 border-violet-300",
+    admin: "bg-slate-100 text-slate-800 border-slate-300",
+  };
+
   return (
     <PageShell>
       <PageHeader
@@ -139,7 +161,7 @@ export default function MuralCA() {
             onClick={() => setFiltro(f.id)}
             className={`px-4 py-1.5 rounded-full text-sm font-semibold border transition-colors ${
               filtro === f.id
-                ? "bg-emerald-600 text-white border-emerald-600"
+                ? btnPrimary
                 : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
             }`}
           >
@@ -149,7 +171,7 @@ export default function MuralCA() {
       </div>
 
       {carregando ? (
-        <Loading texto="Carregando Centros de Aprendizagem..." />
+        <Loading texto="Carregando Centros de Aprendizagem..." role={role} />
       ) : erro ? (
         <div className="bg-white border border-red-200 rounded-xl p-8 text-center">
           <p className="text-red-600 font-semibold">{erro}</p>
@@ -173,8 +195,8 @@ export default function MuralCA() {
                   <span
                     className={`text-xs px-2.5 py-1 rounded-full font-bold ${
                       concluido
-                        ? "bg-blue-100 text-blue-700"
-                        : "bg-emerald-100 text-emerald-700"
+                        ? "bg-slate-100 text-slate-700 border border-slate-200"
+                        : statusRoleThemes[role]
                     }`}
                   >
                     {c.status}
@@ -185,7 +207,7 @@ export default function MuralCA() {
                   </span>
                   {c.tem_selo && (
                     <span
-                      className="inline-flex items-center gap-1.5 text-xs px-2 py-1 rounded-full font-bold bg-emerald-50 text-emerald-800 border border-emerald-300"
+                      className={`inline-flex items-center gap-1.5 text-xs px-2 py-1 rounded-full font-bold border ${seloRoleTheme[role]}`}
                       title="Validado por mediador"
                     >
                       <FontAwesomeIcon icon={faShieldHalved} className="w-3 h-3" />
@@ -194,7 +216,7 @@ export default function MuralCA() {
                   )}
                   {c.inscrito && (
                     <span
-                      className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full font-bold bg-emerald-100 text-emerald-700"
+                      className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full font-bold ${statusRoleThemes[role]}`}
                       title="Você confirmou presença neste CA"
                     >
                       <FontAwesomeIcon icon={faUserCheck} className="w-3 h-3" />
@@ -279,7 +301,7 @@ export default function MuralCA() {
                   <button
                     type="button"
                     onClick={() => navigate(`/ca/${c.id}`)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors"
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-bold transition-colors ${btnPrimary}`}
                   >
                     <FontAwesomeIcon
                       icon={faArrowUpRightFromSquare}
@@ -306,7 +328,7 @@ export default function MuralCA() {
                         titulo: c.assunto || c.disciplina_nome || "Atendimento",
                       })
                     }
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors"
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-bold transition-colors ${btnPrimary}`}
                   >
                     <FontAwesomeIcon icon={faCommentDots} className="w-3.5 h-3.5" />
                     Chat

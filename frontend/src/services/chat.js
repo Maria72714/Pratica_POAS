@@ -1,4 +1,4 @@
-import { apiFetch, apiJson } from './httpClient';
+import { apiJson } from './httpClient';
 
 const PREFIX = '/chat';
 
