@@ -2,16 +2,52 @@
 @tailwind components;
 @tailwind utilities;
 
-body {
-  margin: 0;
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  -webkit-font-smoothing: antialiased;
-  color: #1e293b;
+:root {
+  color-scheme: light;
+  font-synthesis: none;
 }
 
-*:focus-visible {
-  outline: 2px solid #059669;
-  outline-offset: 2px;
+html {
+  background: #f8fafc;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  color: #1e293b;
+  background:
+    radial-gradient(circle at top right, rgba(16, 185, 129, 0.035), transparent 28rem),
+    #f8fafc;
+}
+
+::selection {
+  background: #a7f3d0;
+  color: #064e3b;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+  border: 3px solid transparent;
+  background-clip: padding-box;
 }
 
 /* ── Animação de carregamento (componente Loading) ─────────────────── */
@@ -31,6 +67,12 @@ body {
   }
 }
 
+@keyframes auth-progress {
+  0% { transform: translateX(-120%); }
+  50% { transform: translateX(120%); }
+  100% { transform: translateX(320%); }
+}
+
 .animate-pratica-ring {
   animation: pratica-ring-spin 1.3s linear infinite;
 }
@@ -43,6 +85,100 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .animate-pratica-ring,
   .animate-pratica-logo {
+    animation: none;
+  }
+}
+
+*:focus-visible {
+  outline: 2px solid #059669;
+  outline-offset: 3px;
+}
+
+/* Fundos contextuais sutis por perfil. Mantêm os cards como principal contraste. */
+[data-role="aluno"] {
+  background-color: #f4f8f6;
+  background-image:
+    repeating-linear-gradient(0deg, rgba(5, 150, 105, 0.040) 0, rgba(5, 150, 105, 0.040) 1.5px, transparent 1.5px, transparent 28px),
+    repeating-linear-gradient(90deg, rgba(5, 150, 105, 0.040) 0, rgba(5, 150, 105, 0.040) 1.5px, transparent 1.5px, transparent 28px),
+    radial-gradient(circle at 92% 8%, rgba(16, 185, 129, 0.10), transparent 18rem);
+  background-size: 28px 28px, 28px 28px, auto;
+}
+
+[data-role="professor"] {
+  background-color: #f5f7fb;
+  background-image:
+    repeating-linear-gradient(0deg, rgba(37, 99, 235, 0.050) 0, rgba(37, 99, 235, 0.050) 1.5px, transparent 1.5px, transparent 28px),
+    repeating-linear-gradient(90deg, rgba(37, 99, 235, 0.050) 0, rgba(37, 99, 235, 0.050) 1.5px, transparent 1.5px, transparent 28px),
+    radial-gradient(circle at 92% 8%, rgba(37, 99, 235, 0.10), transparent 18rem);
+  background-size: 28px 28px, 28px 28px, auto;
+}
+
+[data-role="mediador"] {
+  background-color: #f8f7fc;
+  background-image:
+    repeating-linear-gradient(0deg, rgba(109, 40, 217, 0.050) 0, rgba(109, 40, 217, 0.050) 1.5px, transparent 1.5px, transparent 28px),
+    repeating-linear-gradient(90deg, rgba(109, 40, 217, 0.050) 0, rgba(109, 40, 217, 0.050) 1.5px, transparent 1.5px, transparent 28px),
+    radial-gradient(circle at 92% 8%, rgba(124, 58, 237, 0.10), transparent 18rem);
+  background-size: 28px 28px, 28px 28px, auto;
+}
+
+[data-role="admin"] {
+  background-color: #f3f5f8;
+  background-image:
+    repeating-linear-gradient(0deg, rgba(51, 65, 85, 0.055) 0, rgba(51, 65, 85, 0.055) 1.5px, transparent 1.5px, transparent 28px),
+    repeating-linear-gradient(90deg, rgba(51, 65, 85, 0.055) 0, rgba(51, 65, 85, 0.055) 1.5px, transparent 1.5px, transparent 28px),
+    radial-gradient(circle at 92% 8%, rgba(51, 65, 85, 0.095), transparent 18rem);
+  background-size: 28px 28px, 28px 28px, auto;
+}
+
+@keyframes login-float {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  50% { transform: translate3d(0, -14px, 0) rotate(2deg); }
+}
+
+@keyframes login-enter {
+  from { opacity: 0; transform: translateY(18px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes login-sheen {
+  0% { transform: translateX(-145%) skewX(-20deg); }
+  55%, 100% { transform: translateX(245%) skewX(-20deg); }
+}
+
+.login-enter {
+  animation: login-enter 700ms cubic-bezier(.22, 1, .36, 1) both;
+}
+
+.login-float {
+  animation: login-float 7s ease-in-out infinite;
+}
+
+.login-float-slow {
+  animation: login-float 9s ease-in-out infinite reverse;
+}
+
+.login-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.login-sheen::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 -35%;
+  width: 30%;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.38), transparent);
+  animation: login-sheen 4.8s ease-in-out infinite;
+  pointer-events: none;
+}
+
+/* Respeitar preferência de movimento reduzido nos novos efeitos de login. */
+@media (prefers-reduced-motion: reduce) {
+  .login-enter,
+  .login-float,
+  .login-float-slow,
+  .login-sheen::after {
     animation: none;
   }
 }

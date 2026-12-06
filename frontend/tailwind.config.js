@@ -9,10 +9,10 @@ export default {
       // Cores customizadas por papel
       colors: {
         // Roles
-        'role-aluno': '#10b981',       // emerald-600
-        'role-professor': '#3b82f6',   // blue-500
-        'role-mediador': '#d97706',    // amber-600
-        'role-admin': '#1e293b',       // slate-800
+        'role-aluno': '#059669',
+        'role-professor': '#2563eb',
+        'role-mediador': '#d97706',
+        'role-admin': '#334155',
       },
       // Espaçamento padrão
       spacing: {

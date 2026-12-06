@@ -5,3 +5,8 @@ Relatório Sprint 8.pdf
 README.md
 README.md
 pratiCA_Sprint8.pdf
+# Ambientes e credenciais locais
+.env
+.env.*
+!.env.example
+!**/.env.example
