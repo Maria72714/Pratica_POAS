@@ -1,10 +1,17 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   buscarPerfilProfessor,
   cadastrarAtendimentoProfessor,
 } from '../../services/professor/agendamento';
 import { buscarHorariosProfessor } from '../../services/professor/horarios';
+import { buscarSalasDisponiveis, lerUsuarioLocal } from '../../services/api';
+import { useToast } from '../../context/ToastContext';
+import {
+  getEventoDoDia,
+  isFeriadoOuRecesso,
+  isFimDeSemana,
+} from '../../data/calendarioAcademico';
 import PageShell from '../ui/PageShell';
 import PageHeader from '../ui/PageHeader';
 
@@ -19,17 +26,38 @@ const MODALIDADES = ['Presencial', 'Remoto'];
 
 const inputClass =
   'w-full px-4 py-2.5 border border-gray-200 rounded-lg text-sm text-gray-700 bg-white ' +
-  'focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500';
+  'focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500';
+
+function Opcoes({ valorAtual, valores, onSelect }) {
+  return (
+    <div className="flex gap-3">
+      {valores.map((v) => (
+        <button
+          key={v}
+          type="button"
+          onClick={() => onSelect(v)}
+          className={`flex-1 px-4 py-2.5 rounded-lg border text-sm font-medium transition-all ${
+            valorAtual === v
+              ? 'border-blue-600 bg-blue-50 text-blue-800 ring-1 ring-blue-600'
+              : 'border-gray-200 bg-white text-gray-600 hover:border-gray-300'
+          }`}
+        >
+          {v}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export default function NovoAtendimento() {
   const navigate = useNavigate();
+  const toast = useToast();
 
-  const usuario = JSON.parse(
-    localStorage.getItem('usuario') || localStorage.getItem('suap_user') || 'null'
-  );
+  const usuario = lerUsuarioLocal(null);
 
   const [disciplinas, setDisciplinas] = useState([]);
   const [horarios, setHorarios] = useState([]);
+  const [salasDisponiveis, setSalasDisponiveis] = useState([]);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState('');
 
@@ -53,6 +81,9 @@ export default function NovoAtendimento() {
     buscarHorariosProfessor(usuario.matricula)
       .then((lista) => setHorarios(Array.isArray(lista) ? lista.filter((h) => h.ativo) : []))
       .catch(() => setHorarios([]));
+    buscarSalasDisponiveis()
+      .then((lista) => setSalasDisponiveis(Array.isArray(lista) ? lista : []))
+      .catch(() => setSalasDisponiveis([]));
   }, [usuario?.matricula]);
 
   const aplicarHorario = (id) => {
@@ -79,6 +110,18 @@ export default function NovoAtendimento() {
       return;
     }
 
+    if (form.data_atendimento && isFimDeSemana(form.data_atendimento)) {
+      setErro('Não é permitido criar atendimento aos sábados ou domingos.');
+      return;
+    }
+    if (form.data_atendimento && isFeriadoOuRecesso(form.data_atendimento)) {
+      const ev = getEventoDoDia(form.data_atendimento);
+      setErro(
+        `Não é permitido criar atendimento em feriado ou recesso${ev?.descricao ? ` (${ev.descricao})` : ''}.`
+      );
+      return;
+    }
+
     setEnviando(true);
     try {
       await cadastrarAtendimentoProfessor({
@@ -93,32 +136,15 @@ export default function NovoAtendimento() {
         horario_inicio: form.horario_inicio || null,
         horario_termino: form.horario_termino || null,
       });
+      toast.success('Atendimento criado e publicado com sucesso!');
       navigate('/professor/atendimentos');
     } catch (err) {
       setErro(err.message);
+      toast.error(err.message || 'Erro ao criar atendimento.');
     } finally {
       setEnviando(false);
     }
   }
-
-  const Opcoes = ({ campo, valores }) => (
-    <div className="flex gap-3">
-      {valores.map((v) => (
-        <button
-          key={v}
-          type="button"
-          onClick={() => setForm((f) => ({ ...f, [campo]: v }))}
-          className={`flex-1 px-4 py-2.5 rounded-lg border text-sm font-medium transition-all ${
-            form[campo] === v
-              ? 'border-emerald-600 bg-emerald-50 text-emerald-800 ring-1 ring-emerald-600'
-              : 'border-gray-200 bg-white text-gray-600 hover:border-gray-300'
-          }`}
-        >
-          {v}
-        </button>
-      ))}
-    </div>
-  );
 
   const formularioValido =
     form.assunto.trim() &&
@@ -198,13 +224,21 @@ export default function NovoAtendimento() {
                 <label className="block text-sm font-medium text-gray-700 mb-2">
                   Tipo de atendimento
                 </label>
-                <Opcoes campo="tipo_atendimento" valores={TIPOS} />
+                <Opcoes
+                  valorAtual={form.tipo_atendimento}
+                  valores={TIPOS}
+                  onSelect={(v) => setForm((f) => ({ ...f, tipo_atendimento: v }))}
+                />
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">
                   Modalidade
                 </label>
-                <Opcoes campo="modalidade" valores={MODALIDADES} />
+                <Opcoes
+                  valorAtual={form.modalidade}
+                  valores={MODALIDADES}
+                  onSelect={(v) => setForm((f) => ({ ...f, modalidade: v }))}
+                />
               </div>
             </div>
 
@@ -238,12 +272,18 @@ export default function NovoAtendimento() {
                 </label>
                 <input
                   type="text"
+                  list="salas-cadastradas-list"
                   maxLength={100}
                   value={form.sala}
                   onChange={atualizar('sala')}
                   placeholder="Ex.: Sala 12 - Bloco B"
                   className={inputClass}
                 />
+                <datalist id="salas-cadastradas-list">
+                  {salasDisponiveis.map((s) => (
+                    <option key={s.id} value={s.nome} />
+                  ))}
+                </datalist>
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">

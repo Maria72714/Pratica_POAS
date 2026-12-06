@@ -1,10 +1,14 @@
-import React, { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCheck } from "@fortawesome/free-solid-svg-icons";
 import { useNavigate } from "react-router-dom";
 import { apiJson } from "../../services/httpClient";
+import { buscarPerfilProfessor } from "../../services/professor/agendamento";
+import { lerUsuarioLocal } from "../../services/api";
+import { useToast } from "../../context/ToastContext";
 import PageShell from "../../components/ui/PageShell";
 import PageHeader from "../../components/ui/PageHeader";
+import Loading from "../../components/ui/Loading";
 
 /* ─── helpers ───────────────────────────────────────────────────────────────── */
 function CheckIcon() {
@@ -14,8 +18,8 @@ function CheckIcon() {
 /* ─── Pagina principal ───────────────────────────────────────────────────────── */
 export default function ComplementacaoPerfilProfessor() {
   const navigate = useNavigate();
+  const toast = useToast();
 
-  const [usuario, setUsuario] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -37,30 +41,38 @@ export default function ComplementacaoPerfilProfessor() {
       setDiarios(data.diarios || []);
       setAno(data.ano || ano);
       setSucesso(true);
+      toast.success("Disciplinas sincronizadas com o SUAP!");
     } catch (err) {
-      setError(err.message || "Não foi possível sincronizar com o SUAP.");
+      const msg = err.message || "Não foi possível sincronizar com o SUAP.";
+      setError(msg);
+      toast.error(msg);
     } finally {
       setSaving(false);
     }
-  }, [ano]);
+  }, [ano, toast]);
 
   useEffect(() => {
-    const dadosLocal =
-      localStorage.getItem("usuario") || localStorage.getItem("suap_user");
-    if (!dadosLocal) {
+    const parsed = lerUsuarioLocal(null);
+    if (!parsed) {
       navigate("/login", { replace: true });
       return;
     }
-    setUsuario(JSON.parse(dadosLocal));
-    sincronizar().finally(() => setLoading(false));
-  }, [navigate, sincronizar]);
+    if (parsed?.matricula) {
+      buscarPerfilProfessor(parsed.matricula)
+        .then((perfil) => {
+          setDisciplinas(perfil?.disciplinas || []);
+        })
+        .catch(() => {})
+        .finally(() => setLoading(false));
+    } else {
+      setLoading(false);
+    }
+  }, [navigate]);
 
   if (loading) {
     return (
       <PageShell>
-        <div className="flex items-center justify-center py-24">
-          <p className="text-gray-400 text-sm">Sincronizando com o SUAP...</p>
-        </div>
+        <Loading texto="Sincronizando com o SUAP..." telaInteira />
       </PageShell>
     );
   }

@@ -20,6 +20,8 @@ import {
   buscarAtendimentosProfessor,
   editarAtendimentoProfessor,
 } from "../../services/professor/agendamento";
+import { buscarHorariosProfessor } from "../../services/professor/horarios";
+import { buscarSalasDisponiveis, lerUsuarioLocal } from "../../services/api";
 import {
   buscarSolicitacoesPendentes,
   decidirSolicitacao,
@@ -30,42 +32,75 @@ import ChatAtendimento from "../../components/ChatAtendimento";
 import PageShell from "../../components/ui/PageShell";
 import PageHeader from "../../components/ui/PageHeader";
 import Loading from "../../components/ui/Loading";
+import ConfirmModal from "../../components/ui/ConfirmModal";
+import { useToast } from "../../context/ToastContext";
+import {
+  getEventoDoDia,
+  isFeriadoOuRecesso,
+  isFimDeSemana,
+} from "../../data/calendarioAcademico";
+import {
+  normalizarStatusAtendimento,
+  classeBadgeStatus,
+} from "../../utils/statusAtendimento";
+
+function proximoDiaUtilISO(baseISO = null) {
+  const hoje = baseISO ? new Date(`${String(baseISO).split("T")[0]}T12:00:00`) : new Date();
+  while (hoje.getDay() === 0 || hoje.getDay() === 6) {
+    hoje.setDate(hoje.getDate() + 1);
+  }
+  const y = hoje.getFullYear();
+  const m = String(hoje.getMonth() + 1).padStart(2, "0");
+  const d = String(hoje.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
 
 const ProfessorAtendimentos = () => {
   const navigate = useNavigate();
+  const toast = useToast();
   const [appointments, setAppointments] = useState([]);
   const [solicitacoesPendentes, setSolicitacoesPendentes] = useState([]);
+  const [horariosProfessor, setHorariosProfessor] = useState([]);
+  const [salasDisponiveis, setSalasDisponiveis] = useState([]);
   const [modalLinkCA, setModalLinkCA] = useState(null); // { id, link_atual }
   const [linkCAInput, setLinkCAInput] = useState("");
   const [salvandoLink, setSalvandoLink] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [carregandoSolicitacoes, setCarregandoSolicitacoes] = useState(false);
   const [processandoId, setProcessandoId] = useState(null);
   const [erro, setErro] = useState("");
   const [searchParams, setSearchParams] = useSearchParams();
   const abaInicial = searchParams.get("tab");
-  const [modoVisualizacao, setModoVisualizacao] = useState(
+  const modoVisualizacao =
     abaInicial === "solicitacoes" || abaInicial === "lista"
       ? abaInicial
-      : "calendario",
-  ); // 'calendario' | 'lista' | 'solicitacoes'
+      : "calendario";
   const [chatAtendimentoId, setChatAtendimentoId] = useState(null);
   const [chatTitulo, setChatTitulo] = useState("Chat do Atendimento");
 
+  // Modal de Aprovação e Agendamento de Solicitação TAI
+  const [modalAprovarSol, setModalAprovarSol] = useState(null);
+  const [agendamentoForm, setAgendamentoForm] = useState({
+    data_atendimento: "",
+    horario_inicio: "",
+    horario_termino: "",
+    sala: "",
+    modalidade: "Presencial",
+    link_ca_online: "",
+  });
+
+  // Modal de Recusa de Solicitação TAI
+  const [modalRecusarSol, setModalRecusarSol] = useState(null);
+
+  // Modal de Conclusão / Cancelamento na Lista de Atendimentos
+  const [modalConcluirAtend, setModalConcluirAtend] = useState(null);
+  const [modalCancelarAtend, setModalCancelarAtend] = useState(null);
+
   const mudarModo = (modo) => {
-    setModoVisualizacao(modo);
     if (modo === "calendario") setSearchParams({}, { replace: true });
     else setSearchParams({ tab: modo }, { replace: true });
   };
 
-  const usuarioSalvo = localStorage.getItem("usuario");
-  const suapSalvo = localStorage.getItem("suap_user");
-
-  const usuario = usuarioSalvo
-    ? JSON.parse(usuarioSalvo)
-    : suapSalvo
-      ? JSON.parse(suapSalvo)
-      : null;
+  const usuario = lerUsuarioLocal(null);
 
   const carregarDados = async () => {
     try {
@@ -76,10 +111,13 @@ const ProfessorAtendimentos = () => {
       }
 
       setLoading(true);
-      const [dadosAgendamentos, dadosSolicitacoes] = await Promise.all([
-        buscarAtendimentosProfessor(usuario.matricula).catch(() => []),
-        buscarSolicitacoesPendentes().catch(() => []),
-      ]);
+      const [dadosAgendamentos, dadosSolicitacoes, dadosHorarios, dadosSalas] =
+        await Promise.all([
+          buscarAtendimentosProfessor(usuario.matricula).catch(() => []),
+          buscarSolicitacoesPendentes().catch(() => []),
+          buscarHorariosProfessor(usuario.matricula).catch(() => []),
+          buscarSalasDisponiveis().catch(() => []),
+        ]);
 
       setAppointments(
         Array.isArray(dadosAgendamentos) ? dadosAgendamentos : [],
@@ -87,6 +125,10 @@ const ProfessorAtendimentos = () => {
       setSolicitacoesPendentes(
         Array.isArray(dadosSolicitacoes) ? dadosSolicitacoes : [],
       );
+      setHorariosProfessor(
+        Array.isArray(dadosHorarios) ? dadosHorarios.filter((h) => h.ativo) : [],
+      );
+      setSalasDisponiveis(Array.isArray(dadosSalas) ? dadosSalas : []);
     } catch (error) {
       console.error("Erro ao buscar dados do professor:", error);
       setErro("Não foi possível carregar os dados.");
@@ -137,19 +179,142 @@ const ProfessorAtendimentos = () => {
     }
   };
 
-  const handleDecidirSolicitacao = async (solicitacaoId, novoStatus) => {
-    setProcessandoId(solicitacaoId);
+  const abrirModalAprovacao = (sol) => {
+    const dataBase = sol.data_preferencial
+      ? String(sol.data_preferencial).split("T")[0]
+      : proximoDiaUtilISO();
+    setAgendamentoForm({
+      data_atendimento: dataBase,
+      horario_inicio: horariosProfessor[0]?.hora_inicio?.slice(0, 5) || "",
+      horario_termino: horariosProfessor[0]?.hora_fim?.slice(0, 5) || "",
+      sala: horariosProfessor[0]?.local || "",
+      modalidade:
+        horariosProfessor[0]?.modalidade === "Remoto" ? "Remoto" : "Presencial",
+      link_ca_online: "",
+    });
+    setModalAprovarSol(sol);
+  };
+
+  const aplicarHorarioNoModal = (horarioId) => {
+    const h = horariosProfessor.find((item) => String(item.id) === String(horarioId));
+    if (!h) return;
+    setAgendamentoForm((prev) => ({
+      ...prev,
+      sala: h.local || prev.sala,
+      horario_inicio: (h.hora_inicio || "").slice(0, 5) || prev.horario_inicio,
+      horario_termino: (h.hora_fim || "").slice(0, 5) || prev.horario_termino,
+      modalidade: h.modalidade === "Remoto" ? "Remoto" : "Presencial",
+    }));
+  };
+
+  const confirmarAprovacao = async (e) => {
+    e.preventDefault();
+    if (!modalAprovarSol) return;
+    const { data_atendimento, horario_inicio, horario_termino, sala, modalidade, link_ca_online } =
+      agendamentoForm;
+
+    if (!data_atendimento) {
+      toast.warning("Informe a data do atendimento.");
+      return;
+    }
+    if (isFimDeSemana(data_atendimento)) {
+      toast.warning("Não é permitido agendar atendimento aos sábados ou domingos.");
+      return;
+    }
+    if (isFeriadoOuRecesso(data_atendimento)) {
+      const ev = getEventoDoDia(data_atendimento);
+      toast.warning(
+        `Não é permitido agendar em feriado ou recesso${ev?.descricao ? ` (${ev.descricao})` : ""}.`,
+      );
+      return;
+    }
+    if ((horario_inicio && !horario_termino) || (!horario_inicio && horario_termino)) {
+      toast.warning("Informe tanto o horário de início quanto o de término.");
+      return;
+    }
+    if (link_ca_online.trim()) {
+      try {
+        new URL(link_ca_online.trim());
+      } catch {
+        toast.warning("Informe uma URL válida para o link do CA Online.");
+        return;
+      }
+    }
+
+    setProcessandoId(modalAprovarSol.id);
     try {
       const profId = usuario?.id || usuario?.matricula || null;
-      await decidirSolicitacao(solicitacaoId, novoStatus, profId);
+      await decidirSolicitacao(modalAprovarSol.id, {
+        status: "Aprovado",
+        id_professor: profId,
+        data_atendimento,
+        horario_inicio: horario_inicio || null,
+        horario_termino: horario_termino || null,
+        sala: sala.trim() || null,
+        modalidade,
+        link_ca_online: link_ca_online.trim() || null,
+      });
+      setModalAprovarSol(null);
       await carregarDados();
-      alert(
-        novoStatus === "Aprovado"
-          ? `Solicitação #${solicitacaoId} aprovada com sucesso! O agendamento foi criado.`
-          : `Solicitação #${solicitacaoId} recusada.`,
+      toast.success(
+        `Solicitação #${modalAprovarSol.id} aprovada e atendimento agendado!`,
       );
     } catch (err) {
-      alert(err.message || "Erro ao processar solicitação.");
+      toast.error(err.message || "Erro ao aprovar solicitação.");
+    } finally {
+      setProcessandoId(null);
+    }
+  };
+
+  const confirmarRecusa = async (motivo) => {
+    if (!modalRecusarSol) return;
+    setProcessandoId(modalRecusarSol.id);
+    try {
+      const profId = usuario?.id || usuario?.matricula || null;
+      await decidirSolicitacao(modalRecusarSol.id, {
+        status: "Recusado",
+        id_professor: profId,
+        motivo: motivo || null,
+      });
+      setModalRecusarSol(null);
+      await carregarDados();
+      toast.info(`Solicitação #${modalRecusarSol.id} recusada.`);
+    } catch (err) {
+      toast.error(err.message || "Erro ao recusar solicitação.");
+    } finally {
+      setProcessandoId(null);
+    }
+  };
+
+  const confirmarConclusaoAtendimento = async (relatorioTexto) => {
+    if (!modalConcluirAtend) return;
+    setProcessandoId(modalConcluirAtend.id);
+    try {
+      const payload = { status: "Concluído" };
+      if (relatorioTexto) payload.relatorio = relatorioTexto;
+      await editarAtendimentoProfessor(modalConcluirAtend.id, payload);
+      setModalConcluirAtend(null);
+      await carregarDados();
+      toast.success("Atendimento marcado como concluído!");
+    } catch (err) {
+      toast.error(err.message || "Não foi possível concluir o atendimento.");
+    } finally {
+      setProcessandoId(null);
+    }
+  };
+
+  const confirmarCancelamentoAtendimento = async () => {
+    if (!modalCancelarAtend) return;
+    setProcessandoId(modalCancelarAtend.id);
+    try {
+      await editarAtendimentoProfessor(modalCancelarAtend.id, {
+        status: "Cancelado",
+      });
+      setModalCancelarAtend(null);
+      await carregarDados();
+      toast.success("Atendimento cancelado.");
+    } catch (err) {
+      toast.error(err.message || "Não foi possível cancelar o atendimento.");
     } finally {
       setProcessandoId(null);
     }
@@ -169,7 +334,7 @@ const ProfessorAtendimentos = () => {
     try {
       new URL(linkCAInput.trim());
     } catch {
-      alert("Por favor, insira uma URL válida (ex.: https://zoom.us/j/...)");
+      toast.warning("Por favor, insira uma URL válida (ex.: https://zoom.us/j/...)");
       return;
     }
     setSalvandoLink(true);
@@ -185,8 +350,9 @@ const ProfessorAtendimentos = () => {
         ),
       );
       setModalLinkCA(null);
+      toast.success("Link do CA Online salvo com sucesso!");
     } catch (err) {
-      alert(err.message || "Erro ao salvar o link.");
+      toast.error(err.message || "Erro ao salvar o link.");
     } finally {
       setSalvandoLink(false);
     }
@@ -348,13 +514,9 @@ const ProfessorAtendimentos = () => {
 
                       <div className="sm:text-right shrink-0 flex flex-col items-end gap-2">
                         <span
-                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                            atendimento.status?.toUpperCase() === "CANCELADO"
-                              ? "bg-red-100 text-red-700"
-                              : "bg-emerald-100 text-emerald-700"
-                          }`}
+                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${classeBadgeStatus(atendimento.status)}`}
                         >
-                          {formatarTexto(atendimento.status)}
+                          {normalizarStatusAtendimento(atendimento.status)}
                         </span>
 
                         {atendimento.id_mediador && (
@@ -367,36 +529,59 @@ const ProfessorAtendimentos = () => {
                           </span>
                         )}
 
-                        <button
-                          onClick={() => navigate(`/ca/${atendimento.id}`)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-50 hover:bg-gray-100 text-gray-700 border border-gray-200 transition-colors"
-                        >
-                          <FontAwesomeIcon
-                            icon={faArrowUpRightFromSquare}
-                            className="w-3.5 h-3.5"
-                          />
-                          Ver CA
-                        </button>
+                        <div className="flex flex-wrap items-center gap-1.5 justify-end">
+                          <button
+                            onClick={() => navigate(`/ca/${atendimento.id}`)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-gray-50 hover:bg-gray-100 text-gray-700 border border-gray-200 transition-colors"
+                          >
+                            <FontAwesomeIcon
+                              icon={faArrowUpRightFromSquare}
+                              className="w-3.5 h-3.5"
+                            />
+                            Ver CA
+                          </button>
 
-                        <button
-                          onClick={() => {
-                            setChatAtendimentoId(atendimento.id);
-                            setChatTitulo(
-                              atendimento.assunto || "Atendimento TAI",
-                            );
-                          }}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                            chatAtendimentoId === atendimento.id
-                              ? "bg-emerald-600 text-white"
-                              : "bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200"
-                          }`}
-                        >
-                          <FontAwesomeIcon
-                            icon={faComments}
-                            className="w-3.5 h-3.5"
-                          />
-                          Chat
-                        </button>
+                          <button
+                            onClick={() => {
+                              setChatAtendimentoId(atendimento.id);
+                              setChatTitulo(
+                                atendimento.assunto || "Atendimento TAI",
+                              );
+                            }}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                              chatAtendimentoId === atendimento.id
+                                ? "bg-emerald-600 text-white"
+                                : "bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200"
+                            }`}
+                          >
+                            <FontAwesomeIcon
+                              icon={faComments}
+                              className="w-3.5 h-3.5"
+                            />
+                            Chat
+                          </button>
+
+                          {atendimento.status === "Agendado" && (
+                            <>
+                              <button
+                                onClick={() => setModalConcluirAtend(atendimento)}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white transition-colors"
+                                title="Concluir este atendimento"
+                              >
+                                <FontAwesomeIcon icon={faCheck} className="w-3 h-3" />
+                                Concluir
+                              </button>
+                              <button
+                                onClick={() => setModalCancelarAtend(atendimento)}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 transition-colors"
+                                title="Cancelar este atendimento"
+                              >
+                                <FontAwesomeIcon icon={faXmark} className="w-3 h-3" />
+                                Cancelar
+                              </button>
+                            </>
+                          )}
+                        </div>
 
                         {/* Botão CA Online — só aparece para atendimentos remotos */}
                         {atendimento.modalidade === "Remoto" &&
@@ -461,27 +646,19 @@ const ProfessorAtendimentos = () => {
               </div>
               <div className="text-xs text-emerald-900 leading-relaxed">
                 <p className="font-bold mb-0.5">
-                  Aprovação Definitiva de Atendimento TAI
+                  Aprovação e Agendamento de Atendimento TAI
                 </p>
                 <p>
-                  Como professor,{" "}
-                  <strong>
-                    você é quem de fato aprova ou recusa a realização do
-                    atendimento
-                  </strong>
-                  . O mediador pode dar um selo indicando a necessidade do
-                  aluno, mas{" "}
-                  <strong>você pode aprovar com ou sem esse selo</strong>. Ao
-                  aprovar, o atendimento será gerado e entrará automaticamente
-                  em sua agenda.
+                  As solicitações exibidas aqui já receberam o{" "}
+                  <strong>selo de validação do Mediador</strong>. Ao aprovar,
+                  você define a data, horário, sala e modalidade, e o
+                  atendimento entra automaticamente na sua agenda e na do aluno.
                 </p>
               </div>
             </div>
 
             {loading ? (
-              <p className="text-gray-500 text-sm py-8 text-center">
-                Carregando solicitações...
-              </p>
+              <Loading texto="Carregando solicitações..." tamanho="sm" />
             ) : solicitacoesPendentes.length === 0 ? (
               <div className="bg-white rounded-lg sm:rounded-xl border border-gray-100 p-8 text-center text-gray-500">
                 <p className="font-semibold text-gray-800 text-base mb-1">
@@ -566,35 +743,23 @@ const ProfessorAtendimentos = () => {
                     <button
                       type="button"
                       disabled={processandoId === sol.id}
-                      onClick={() =>
-                        handleDecidirSolicitacao(sol.id, "Recusado")
-                      }
+                      onClick={() => setModalRecusarSol(sol)}
                       className="px-4 py-2 text-xs font-semibold rounded-lg border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 disabled:opacity-50 transition-colors"
                     >
-                      {processandoId === sol.id
-                        ? "Processando..."
-                        : "✕ Recusar"}
+                      ✕ Recusar
                     </button>
 
                     <button
                       type="button"
                       disabled={processandoId === sol.id}
-                      onClick={() =>
-                        handleDecidirSolicitacao(sol.id, "Aprovado")
-                      }
+                      onClick={() => abrirModalAprovacao(sol)}
                       className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white disabled:opacity-50 transition-colors shadow-xs"
                     >
-                      {processandoId === sol.id ? (
-                        "Processando..."
-                      ) : (
-                        <>
-                          <FontAwesomeIcon
-                            icon={faCheck}
-                            className="w-3.5 h-3.5"
-                          />
-                          Aprovar Atendimento TAI
-                        </>
-                      )}
+                      <FontAwesomeIcon
+                        icon={faCheck}
+                        className="w-3.5 h-3.5"
+                      />
+                      Aprovar e Agendar
                     </button>
                   </div>
                 </div>
@@ -657,6 +822,236 @@ const ProfessorAtendimentos = () => {
           </div>
         </div>
       )}
+
+      {/* Modal: Aprovar e Agendar Solicitação TAI */}
+      {modalAprovarSol && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => !processandoId && setModalAprovarSol(null)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div>
+              <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
+                Solicitação #{modalAprovarSol.id} • {modalAprovarSol.disciplina_nome}
+              </span>
+              <h2 className="text-lg font-bold text-gray-900 mt-0.5">
+                Aprovar e Definir Detalhes do Atendimento
+              </h2>
+              <p className="text-xs text-gray-500 mt-1">
+                Aluno: <strong>{modalAprovarSol.aluno?.nome}</strong> • Suporte:{" "}
+                {modalAprovarSol.tipo_suporte}
+              </p>
+            </div>
+
+            <form onSubmit={confirmarAprovacao} className="space-y-4">
+              {horariosProfessor.length > 0 && (
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1.5">
+                    Preencher com horário cadastrado (opcional)
+                  </label>
+                  <select
+                    value=""
+                    onChange={(e) => aplicarHorarioNoModal(e.target.value)}
+                    className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600"
+                  >
+                    <option value="">Selecionar janela de horário...</option>
+                    {horariosProfessor.map((h) => (
+                      <option key={h.id} value={h.id}>
+                        {h.dia_semana} · {h.hora_inicio} às {h.hora_fim} · {h.local}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Data do Atendimento <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={agendamentoForm.data_atendimento}
+                    onChange={(e) =>
+                      setAgendamentoForm((f) => ({
+                        ...f,
+                        data_atendimento: e.target.value,
+                      }))
+                    }
+                    className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Modalidade
+                  </label>
+                  <select
+                    value={agendamentoForm.modalidade}
+                    onChange={(e) =>
+                      setAgendamentoForm((f) => ({
+                        ...f,
+                        modalidade: e.target.value,
+                      }))
+                    }
+                    className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600"
+                  >
+                    <option value="Presencial">Presencial</option>
+                    <option value="Remoto">Remoto</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Horário de início
+                  </label>
+                  <input
+                    type="time"
+                    value={agendamentoForm.horario_inicio}
+                    onChange={(e) =>
+                      setAgendamentoForm((f) => ({
+                        ...f,
+                        horario_inicio: e.target.value,
+                      }))
+                    }
+                    className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Horário de término
+                  </label>
+                  <input
+                    type="time"
+                    value={agendamentoForm.horario_termino}
+                    onChange={(e) =>
+                      setAgendamentoForm((f) => ({
+                        ...f,
+                        horario_termino: e.target.value,
+                      }))
+                    }
+                    className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Sala / Local
+                </label>
+                <input
+                  type="text"
+                  list="salas-professor-modal"
+                  value={agendamentoForm.sala}
+                  onChange={(e) =>
+                    setAgendamentoForm((f) => ({ ...f, sala: e.target.value }))
+                  }
+                  placeholder="Ex.: Sala 12 - Bloco B"
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600"
+                />
+                <datalist id="salas-professor-modal">
+                  {salasDisponiveis.map((s) => (
+                    <option key={s.id} value={s.nome} />
+                  ))}
+                </datalist>
+              </div>
+
+              {agendamentoForm.modalidade === "Remoto" && (
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Link da videochamada (opcional)
+                  </label>
+                  <input
+                    type="url"
+                    value={agendamentoForm.link_ca_online}
+                    onChange={(e) =>
+                      setAgendamentoForm((f) => ({
+                        ...f,
+                        link_ca_online: e.target.value,
+                      }))
+                    }
+                    placeholder="https://meet.google.com/..."
+                    className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600"
+                  />
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  disabled={processandoId === modalAprovarSol.id}
+                  onClick={() => setModalAprovarSol(null)}
+                  className="px-4 py-2 text-sm border border-gray-200 text-gray-700 rounded-xl hover:bg-gray-50 font-semibold"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={processandoId === modalAprovarSol.id}
+                  className="px-5 py-2 text-sm bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl font-semibold disabled:opacity-60"
+                >
+                  {processandoId === modalAprovarSol.id
+                    ? "Agendando..."
+                    : "Confirmar e Agendar"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Recusar Solicitação TAI */}
+      <ConfirmModal
+        open={Boolean(modalRecusarSol)}
+        title={`Recusar solicitação #${modalRecusarSol?.id || ""}?`}
+        description={`O aluno ${modalRecusarSol?.aluno?.nome || ""} será notificado sobre a recusa desta solicitação em ${modalRecusarSol?.disciplina_nome || ""}.`}
+        confirmLabel="Recusar solicitação"
+        cancelLabel="Voltar"
+        variant="danger"
+        loading={processandoId === modalRecusarSol?.id}
+        showReason={true}
+        requireReason={true}
+        reasonLabel="Motivo da recusa (enviado ao aluno)"
+        reasonPlaceholder="Ex.: Horário incompatível; sugiro solicitar para quarta-feira à tarde."
+        onConfirm={confirmarRecusa}
+        onClose={() => setModalRecusarSol(null)}
+      />
+
+      {/* Modal: Concluir Atendimento */}
+      <ConfirmModal
+        open={Boolean(modalConcluirAtend)}
+        title="Concluir atendimento?"
+        description="Após concluir, o aluno poderá avaliar este atendimento. Você pode registrar um breve relatório abaixo."
+        confirmLabel="Concluir atendimento"
+        cancelLabel="Cancelar"
+        variant="primary"
+        loading={processandoId === modalConcluirAtend?.id}
+        showReason={true}
+        requireReason={false}
+        reasonLabel="Relatório do atendimento (opcional)"
+        reasonPlaceholder="Conteúdos abordados, observações ou encaminhamentos..."
+        initialReason={modalConcluirAtend?.relatorio || ""}
+        onConfirm={confirmarConclusaoAtendimento}
+        onClose={() => setModalConcluirAtend(null)}
+      />
+
+      {/* Modal: Cancelar Atendimento */}
+      <ConfirmModal
+        open={Boolean(modalCancelarAtend)}
+        title="Cancelar este atendimento?"
+        description="Os alunos inscritos receberão uma notificação informando o cancelamento."
+        confirmLabel="Sim, cancelar"
+        cancelLabel="Voltar"
+        variant="danger"
+        loading={processandoId === modalCancelarAtend?.id}
+        onConfirm={confirmarCancelamentoAtendimento}
+        onClose={() => setModalCancelarAtend(null)}
+      />
     </PageShell>
   );
 };

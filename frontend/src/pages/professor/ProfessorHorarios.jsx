@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faTriangleExclamation,
@@ -15,9 +15,13 @@ import {
   removerHorarioProfessor,
   alternarHorarioProfessor,
 } from "../../services/professor/horarios";
+import { lerUsuarioLocal } from "../../services/api";
 import PageShell from "../../components/ui/PageShell";
 import PageHeader from "../../components/ui/PageHeader";
 import CardEstatisticas from "../../components/CardEstatisticas";
+import ConfirmModal from "../../components/ui/ConfirmModal";
+import Loading from "../../components/ui/Loading";
+import { useToast } from "../../context/ToastContext";
 
 const DIAS_SEMANA = [
   "Segunda-feira",
@@ -32,12 +36,16 @@ const inputClass =
   "focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500";
 
 export default function ProfessorHorarios() {
+  const toast = useToast();
   const [horarios, setHorarios] = useState([]);
   const [loading, setLoading] = useState(true);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState("");
   const [sucesso, setSucesso] = useState("");
   const [modalAberto, setModalAberto] = useState(false);
+  const [modalRemoverId, setModalRemoverId] = useState(null);
+  const [removendo, setRemovendo] = useState(false);
+  const [alternandoId, setAlternandoId] = useState(null);
 
   // Form states
   const [formDia, setFormDia] = useState("Segunda-feira");
@@ -47,13 +55,7 @@ export default function ProfessorHorarios() {
   const [formModalidade, setFormModalidade] = useState("Presencial");
   const [formDisciplina, setFormDisciplina] = useState("Todas as disciplinas");
 
-  const usuarioSalvo = localStorage.getItem("usuario");
-  const suapSalvo = localStorage.getItem("suap_user");
-  const usuario = usuarioSalvo
-    ? JSON.parse(usuarioSalvo)
-    : suapSalvo
-      ? JSON.parse(suapSalvo)
-      : null;
+  const usuario = lerUsuarioLocal(null);
 
   const matricula = usuario?.matricula || "";
 
@@ -98,44 +100,54 @@ export default function ProfessorHorarios() {
         disciplina: formDisciplina || "Todas as disciplinas",
       });
       setSucesso("Horário cadastrado com sucesso!");
+      toast.success("Horário cadastrado com sucesso!");
       setModalAberto(false);
       setTimeout(() => setSucesso(""), 4000);
       await carregarHorarios();
     } catch (err) {
       console.error(err);
-      setErro(err.message || "Erro ao cadastrar horário.");
+      const msg = err.message || "Erro ao cadastrar horário.";
+      setErro(msg);
+      toast.error(msg);
     } finally {
       setSalvando(false);
     }
   };
 
   const handleToggleAtivo = async (id) => {
+    if (alternandoId === id) return;
+    setAlternandoId(id);
     try {
       await alternarHorarioProfessor(matricula, id);
       setHorarios((prev) =>
         prev.map((h) => (h.id === id ? { ...h, ativo: !h.ativo } : h)),
       );
+      toast.info("Status do horário atualizado.");
     } catch (err) {
       console.error(err);
       setErro("Falha ao alterar status do horário.");
+      toast.error("Falha ao alterar status do horário.");
+    } finally {
+      setAlternandoId(null);
     }
   };
 
-  const handleRemover = async (id) => {
-    if (
-      !window.confirm(
-        "Tem certeza que deseja remover esta janela de atendimento?",
-      )
-    )
-      return;
+  const confirmarRemocao = async () => {
+    if (!modalRemoverId) return;
+    setRemovendo(true);
     try {
-      await removerHorarioProfessor(matricula, id);
-      setHorarios((prev) => prev.filter((h) => h.id !== id));
+      await removerHorarioProfessor(matricula, modalRemoverId);
+      setHorarios((prev) => prev.filter((h) => h.id !== modalRemoverId));
+      setModalRemoverId(null);
       setSucesso("Horário removido com sucesso.");
+      toast.success("Horário removido com sucesso.");
       setTimeout(() => setSucesso(""), 3000);
     } catch (err) {
       console.error(err);
       setErro("Falha ao remover horário.");
+      toast.error("Falha ao remover horário.");
+    } finally {
+      setRemovendo(false);
     }
   };
 
@@ -211,14 +223,17 @@ export default function ProfessorHorarios() {
           <CardEstatisticas
             stat={{ label: "Janelas cadastradas", value: totalJanelas }}
             index={0}
+            role="professor"
           />
           <CardEstatisticas
             stat={{ label: "Horários ativos", value: janelasAtivas }}
             index={1}
+            role="professor"
           />
           <CardEstatisticas
             stat={{ label: "Dias com atendimento", value: diasAtendidos }}
             index={2}
+            role="professor"
           />
         </div>
 
@@ -237,10 +252,7 @@ export default function ProfessorHorarios() {
           </div>
 
           {loading ? (
-            <div className="p-12 text-center text-gray-500">
-              <div className="w-8 h-8 border-4 border-emerald-600 border-t-transparent rounded-full animate-spin mx-auto mb-3"></div>
-              Carregando horários de atendimento...
-            </div>
+            <Loading texto="Carregando horários de atendimento..." tamanho="sm" />
           ) : (
             <div className="divide-y divide-gray-100">
               {DIAS_SEMANA.map((dia) => {
@@ -288,18 +300,23 @@ export default function ProfessorHorarios() {
                               </div>
                               <button
                                 onClick={() => handleToggleAtivo(item.id)}
+                                disabled={alternandoId === item.id}
                                 title={
                                   item.ativo
                                     ? "Desativar horário"
                                     : "Ativar horário"
                                 }
-                                className={`text-xs px-2 py-1 rounded font-medium cursor-pointer transition-colors ${
+                                className={`text-xs px-2 py-1 rounded font-medium cursor-pointer transition-colors disabled:opacity-60 disabled:cursor-wait ${
                                   item.ativo
                                     ? "bg-emerald-100 text-emerald-800 hover:bg-emerald-200"
                                     : "bg-gray-200 text-gray-700 hover:bg-gray-300"
                                 }`}
                               >
-                                {item.ativo ? "Ativo" : "Inativo"}
+                                {alternandoId === item.id
+                                  ? "..."
+                                  : item.ativo
+                                    ? "Ativo"
+                                    : "Inativo"}
                               </button>
                             </div>
 
@@ -333,7 +350,7 @@ export default function ProfessorHorarios() {
 
                             <div className="pt-2 border-t border-gray-100 flex justify-end">
                               <button
-                                onClick={() => handleRemover(item.id)}
+                                onClick={() => setModalRemoverId(item.id)}
                                 className="text-xs text-red-600 hover:text-red-800 font-medium flex items-center gap-1 hover:underline cursor-pointer"
                               >
                                 <FontAwesomeIcon
@@ -486,6 +503,18 @@ export default function ProfessorHorarios() {
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        open={Boolean(modalRemoverId)}
+        title="Remover janela de horário?"
+        description="Tem certeza que deseja remover este horário da sua grade semanal de disponibilidade?"
+        confirmLabel="Sim, remover"
+        cancelLabel="Cancelar"
+        variant="danger"
+        loading={removendo}
+        onConfirm={confirmarRemocao}
+        onClose={() => setModalRemoverId(null)}
+      />
     </PageShell>
   );
 }

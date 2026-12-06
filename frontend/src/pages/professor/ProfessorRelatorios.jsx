@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faTriangleExclamation,
@@ -8,24 +8,11 @@ import {
   faFileInvoice,
 } from "@fortawesome/free-solid-svg-icons";
 import { buscarAtendimentosProfessor } from "../../services/professor/agendamento";
+import { lerUsuarioLocal } from "../../services/api";
 import PageShell from "../../components/ui/PageShell";
 import PageHeader from "../../components/ui/PageHeader";
 import CardEstatisticas from "../../components/CardEstatisticas";
-
-const MESES = [
-  "Janeiro",
-  "Fevereiro",
-  "Março",
-  "Abril",
-  "Maio",
-  "Junho",
-  "Julho",
-  "Agosto",
-  "Setembro",
-  "Outubro",
-  "Novembro",
-  "Dezembro",
-];
+import Loading from "../../components/ui/Loading";
 
 function exportarCSV(atendimentos) {
   const cabecalho = [
@@ -53,12 +40,7 @@ function exportarCSV(atendimentos) {
         : "Regular";
     return [
       dataFmt,
-      a.data_atendimento
-        ? new Date(
-            a.data_atendimento +
-              (a.data_atendimento.includes("T") ? "" : "T00:00:00"),
-          ).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })
-        : "—",
+      formatarHorarioAtendimento(a),
       a.aluno_nome || "—",
       a.aluno_matricula || "—",
       a.disciplina_nome || "—",
@@ -96,21 +78,28 @@ function formatarData(dataStr) {
   }
 }
 
-function formatarHora(dataStr) {
-  if (!dataStr || !dataStr.includes("T")) return "—";
-  try {
-    const d = new Date(dataStr);
-    return d.toLocaleTimeString("pt-BR", {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  } catch {
-    return "—";
+function formatarHorarioAtendimento(a) {
+  const ini = a?.horario_inicio ? String(a.horario_inicio).slice(0, 5) : "";
+  const fim = a?.horario_termino ? String(a.horario_termino).slice(0, 5) : "";
+  if (ini && fim) return `${ini} às ${fim}`;
+  if (ini || fim) return ini || fim;
+  if (a?.data_atendimento && String(a.data_atendimento).includes("T")) {
+    try {
+      return new Date(a.data_atendimento).toLocaleTimeString("pt-BR", {
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    } catch {
+      return "—";
+    }
   }
+  return "—";
 }
 
 const STATUS_CORES = {
-  realizado: "bg-emerald-100 text-emerald-800",
+  concluído: "bg-blue-100 text-blue-800",
+  concluido: "bg-blue-100 text-blue-800",
+  realizado: "bg-blue-100 text-blue-800",
   agendado: "bg-blue-100 text-blue-800",
   cancelado: "bg-red-100 text-red-800",
 };
@@ -127,13 +116,7 @@ export default function ProfessorRelatorios() {
   const [filtroStatus, setFiltroStatus] = useState("");
   const [filtroTipo, setFiltroTipo] = useState("");
 
-  const usuarioSalvo = localStorage.getItem("usuario");
-  const suapSalvo = localStorage.getItem("suap_user");
-  const usuario = usuarioSalvo
-    ? JSON.parse(usuarioSalvo)
-    : suapSalvo
-      ? JSON.parse(suapSalvo)
-      : null;
+  const usuario = lerUsuarioLocal(null);
 
   const matricula = usuario?.matricula || "";
 
@@ -222,14 +205,13 @@ export default function ProfessorRelatorios() {
     filtroTipo;
 
   // Métricas resumidas do filtro atual
-  const realizados = atendimentosFiltrados.filter(
-    (a) => (a.status || "").toLowerCase() === "realizado",
+  const realizados = atendimentosFiltrados.filter((a) =>
+    ["concluído", "concluido", "realizado"].includes(
+      (a.status || "").toLowerCase(),
+    ),
   ).length;
   const agendados = atendimentosFiltrados.filter(
     (a) => (a.status || "").toLowerCase() === "agendado",
-  ).length;
-  const cancelados = atendimentosFiltrados.filter(
-    (a) => (a.status || "").toLowerCase() === "cancelado",
   ).length;
   const taiCount = atendimentosFiltrados.filter(
     (a) =>
@@ -257,7 +239,7 @@ export default function ProfessorRelatorios() {
         type="button"
         onClick={() => window.print()}
         disabled={atendimentosFiltrados.length === 0}
-        className="inline-flex items-center gap-2 bg-white text-emerald-800 font-medium px-4 py-2.5 rounded-lg text-sm disabled:opacity-50"
+        className="inline-flex items-center gap-2 bg-white text-blue-800 font-medium px-4 py-2.5 rounded-lg text-sm disabled:opacity-50"
       >
         Imprimir / PDF
       </button>
@@ -268,11 +250,16 @@ export default function ProfessorRelatorios() {
     <PageShell>
       <style>{`
         @media print {
+          @page { size: A4 landscape; margin: 10mm; }
           body * { visibility: hidden; }
           #print-area, #print-area * { visibility: visible; }
-          #print-area { position: absolute; left: 0; top: 0; width: 100%; }
+          #print-area { position: static; width: 100%; }
           .no-print { display: none !important; }
           .print-header { display: block !important; }
+          #print-area table { width: 100% !important; table-layout: fixed; }
+          #print-area th, #print-area td { padding: 6px 4px !important; font-size: 9px; line-height: 1.25; overflow-wrap: anywhere; word-break: normal; white-space: normal !important; }
+          #print-area tr { break-inside: avoid-page; }
+          #print-area thead { display: table-header-group; }
         }
         .print-header { display: none; }
       `}</style>
@@ -288,7 +275,7 @@ export default function ProfessorRelatorios() {
 
       <div className="pb-8" id="print-area">
         {/* Cabeçalho Institucional (apenas na impressão) */}
-        <div className="print-header border-b-2 border-emerald-900 pb-4 mb-6">
+        <div className="print-header border-b-2 border-blue-900 pb-4 mb-6">
           <div className="flex items-start justify-between">
             <div>
               <p className="font-bold text-lg text-gray-900">
@@ -408,7 +395,7 @@ export default function ProfessorRelatorios() {
               >
                 <option value="">Todos</option>
                 <option value="Agendado">Agendado</option>
-                <option value="Realizado">Realizado</option>
+                <option value="Concluído">Concluído</option>
                 <option value="Cancelado">Cancelado</option>
               </select>
             </div>
@@ -438,18 +425,22 @@ export default function ProfessorRelatorios() {
               value: atendimentosFiltrados.length,
             }}
             index={0}
+            role="professor"
           />
           <CardEstatisticas
-            stat={{ label: "Realizados", value: realizados }}
+            stat={{ label: "Concluídos", value: realizados }}
             index={1}
+            role="professor"
           />
           <CardEstatisticas
             stat={{ label: "Agendados", value: agendados }}
             index={2}
+            role="professor"
           />
           <CardEstatisticas
             stat={{ label: "Atendimentos TAI", value: taiCount }}
             index={3}
+            role="professor"
           />
         </div>
 
@@ -467,10 +458,7 @@ export default function ProfessorRelatorios() {
           </div>
 
           {loading ? (
-            <div className="p-16 text-center text-gray-500">
-              <div className="w-8 h-8 border-4 border-emerald-600 border-t-transparent rounded-full animate-spin mx-auto mb-3"></div>
-              Carregando registros de atendimento...
-            </div>
+            <Loading texto="Carregando registros de atendimento..." tamanho="sm" />
           ) : atendimentosFiltrados.length === 0 ? (
             <div className="p-16 text-center">
               <FontAwesomeIcon
@@ -528,7 +516,7 @@ export default function ProfessorRelatorios() {
                           {formatarData(a.data_atendimento)}
                         </td>
                         <td className="px-5 py-3.5 text-gray-500 whitespace-nowrap">
-                          {formatarHora(a.data_atendimento)}
+                          {formatarHorarioAtendimento(a)}
                         </td>
                         <td className="px-5 py-3.5">
                           <div className="text-gray-800 font-medium">
@@ -561,7 +549,7 @@ export default function ProfessorRelatorios() {
                         </td>
                         <td className="px-5 py-3.5 max-w-xs">
                           <p
-                            className="text-gray-700 truncate"
+                            className="text-gray-700 print:whitespace-normal print:break-words"
                             title={a.assunto || undefined}
                           >
                             {a.assunto || (
@@ -572,7 +560,7 @@ export default function ProfessorRelatorios() {
                           </p>
                           {a.relatorio && (
                             <p
-                              className="text-xs text-gray-400 truncate mt-0.5"
+                              className="text-xs text-gray-500 whitespace-normal break-words mt-0.5"
                               title={a.relatorio}
                             >
                               {a.relatorio}
