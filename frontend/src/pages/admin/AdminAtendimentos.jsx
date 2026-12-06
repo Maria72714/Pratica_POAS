@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
@@ -37,6 +37,9 @@ export default function AdminAtendimentos() {
   const [atendimentos, setAtendimentos] = useState([]);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState("");
+  const [busca, setBusca] = useState("");
+  const [filtroStatus, setFiltroStatus] = useState("");
+  const [filtroTipo, setFiltroTipo] = useState("");
   const [chatAtendimentoId, setChatAtendimentoId] = useState(null);
   const [chatTitulo, setChatTitulo] = useState("Chat do Atendimento");
 
@@ -66,6 +69,30 @@ export default function AdminAtendimentos() {
     );
   };
 
+  const atendimentosFiltrados = atendimentos.filter((a) => {
+    if (filtroStatus && (a.status || "").toLowerCase() !== filtroStatus.toLowerCase()) {
+      return false;
+    }
+    if (filtroTipo && (a.tipo_atendimento || "").toUpperCase() !== filtroTipo) {
+      return false;
+    }
+    if (busca.trim()) {
+      const termo = busca.trim().toLowerCase();
+      const texto = [
+        a.assunto,
+        a.disciplina_nome,
+        a.professor_nome,
+        a.aluno_nome,
+        a.aluno_matricula,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      if (!texto.includes(termo)) return false;
+    }
+    return true;
+  });
+
   return (
     <PageShell>
       <PageHeader
@@ -76,6 +103,37 @@ export default function AdminAtendimentos() {
       />
 
       <div className="space-y-4">
+        {!carregando && atendimentos.length > 0 && (
+          <div className="bg-white border border-gray-200 rounded-xl p-4 shadow-sm grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <input
+              type="text"
+              value={busca}
+              onChange={(e) => setBusca(e.target.value)}
+              placeholder="Buscar por disciplina, professor, aluno ou assunto..."
+              className="px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-slate-400"
+            />
+            <select
+              value={filtroStatus}
+              onChange={(e) => setFiltroStatus(e.target.value)}
+              className="px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-slate-400"
+            >
+              <option value="">Todos os status</option>
+              <option value="Agendado">Agendado</option>
+              <option value="Concluído">Concluído</option>
+              <option value="Cancelado">Cancelado</option>
+            </select>
+            <select
+              value={filtroTipo}
+              onChange={(e) => setFiltroTipo(e.target.value)}
+              className="px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-slate-400"
+            >
+              <option value="">Todos os tipos</option>
+              <option value="TAI">TAI (Inclusivo)</option>
+              <option value="TAL">TAL (Regular)</option>
+            </select>
+          </div>
+        )}
+
         {erro && (
           <div className="rounded-lg border border-red-200 bg-red-50 text-red-700 px-4 py-3 text-sm">
             {erro}
@@ -84,18 +142,22 @@ export default function AdminAtendimentos() {
 
         {carregando ? (
           <Loading texto="Carregando atendimentos..." minHeight="min-h-[200px]" />
-        ) : atendimentos.length === 0 ? (
+        ) : atendimentosFiltrados.length === 0 ? (
           <div className="bg-white border border-gray-200 rounded-xl p-8 text-center text-gray-500 shadow-sm">
             <p className="font-semibold text-gray-800">
-              Nenhum atendimento registrado.
+              {atendimentos.length === 0
+                ? "Nenhum atendimento registrado."
+                : "Nenhum atendimento corresponde aos filtros aplicados."}
             </p>
             <p className="text-xs text-gray-400 mt-1">
-              Os atendimentos criados por professores aparecerão aqui.
+              {atendimentos.length === 0
+                ? "Os atendimentos criados por professores aparecerão aqui."
+                : "Tente limpar ou ajustar os termos da busca."}
             </p>
           </div>
         ) : (
           <div className="space-y-3">
-            {atendimentos.map((atend) => (
+            {atendimentosFiltrados.map((atend) => (
               <div
                 key={atend.id}
                 className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
