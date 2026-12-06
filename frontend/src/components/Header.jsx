@@ -4,18 +4,19 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faBars,
   faBell,
-  faMagnifyingGlass,
   faXmark,
   faRightFromBracket,
   faArrowUpRightFromSquare,
 } from "@fortawesome/free-solid-svg-icons";
 import { useAuth } from "../context/AuthContext";
 import { useSidebar } from "../context/SidebarContext";
+import { getRoleTheme } from "../theme/roles";
 import {
   fetchNotificacoes,
   marcarNotificacaoComoLida,
   marcarTodasNotificacoesComoLidas,
   deletarNotificacao,
+  lerUsuarioLocal,
 } from "../services/api";
 
 function formatarDataNotificacao(iso) {
@@ -34,7 +35,7 @@ function formatarDataNotificacao(iso) {
   return data.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
 }
 
-const Header = ({ usuario }) => {
+const Header = ({ usuario, role = "aluno" }) => {
   const navigate = useNavigate();
   const { logout } = useAuth();
   const { toggleSidebar } = useSidebar();
@@ -43,11 +44,8 @@ const Header = ({ usuario }) => {
 
   const [notificacoes, setNotificacoes] = useState([]);
 
-  // Busca notificações reais vinculadas ao usuário no banco Neon
-  useEffect(() => {
-    const dados =
-      localStorage.getItem("usuario") || localStorage.getItem("suap_user");
-    const u = dados ? JSON.parse(dados) : usuario || {};
+  const carregarNotificacoes = React.useCallback(() => {
+    const u = lerUsuarioLocal(usuario || {}) || {};
     const identificador = u.matricula || u.id || u.email;
 
     if (identificador) {
@@ -60,6 +58,13 @@ const Header = ({ usuario }) => {
         .catch(() => {});
     }
   }, [usuario]);
+
+  // Busca notificações reais vinculadas ao usuário no banco e atualiza periodicamente
+  useEffect(() => {
+    carregarNotificacoes();
+    const interval = setInterval(carregarNotificacoes, 30000);
+    return () => clearInterval(interval);
+  }, [carregarNotificacoes]);
 
   // Informações do usuário logado
   const usuarioInfo = usuario || {
@@ -101,7 +106,9 @@ const Header = ({ usuario }) => {
     );
     try {
       await marcarNotificacaoComoLida(id);
-    } catch (err) {}
+    } catch {
+      // ignora erro de rede ao marcar como lida
+    }
   }
 
   // Ao clicar numa notificação: marca como lida e navega para a página
@@ -116,14 +123,14 @@ const Header = ({ usuario }) => {
 
   async function handleMarcarTodasComoLidas() {
     setNotificacoes((prev) => prev.map((n) => ({ ...n, lida: true })));
-    const dados =
-      localStorage.getItem("usuario") || localStorage.getItem("suap_user");
-    const u = dados ? JSON.parse(dados) : usuario || {};
+    const u = lerUsuarioLocal(usuario || {}) || {};
     const identificador = u.matricula || u.id || u.email;
     if (identificador) {
       try {
         await marcarTodasNotificacoesComoLidas(identificador);
-      } catch (err) {}
+      } catch {
+        // ignora erro de rede ao marcar todas como lidas
+      }
     }
   }
 
@@ -132,11 +139,15 @@ const Header = ({ usuario }) => {
     setNotificacoes((prev) => prev.filter((n) => n.id !== id));
     try {
       await deletarNotificacao(id);
-    } catch (err) {}
+    } catch {
+      // ignora erro de rede ao remover notificação
+    }
   }
 
+  const theme = getRoleTheme(role);
+
   return (
-    <header className="bg-white border-b border-gray-200 px-3 sm:px-4 lg:px-6 py-2 sm:py-3">
+    <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-3 sm:px-4 lg:px-6 py-2 sm:py-3">
       <div className="flex items-center justify-between gap-2 sm:gap-4">
         {/* Hambúrguer em mobile, logo checkmark no mobile/tablet */}
         <div className="flex items-center gap-2 lg:hidden">
@@ -156,19 +167,11 @@ const Header = ({ usuario }) => {
           />
         </div>
 
-        {/* Barra de busca - Oculta em mobile */}
-        <div className="hidden sm:flex flex-1 max-w-md lg:max-w-xl">
-          <div className="relative w-full">
-            <input
-              type="text"
-              placeholder="Buscar..."
-              className="w-full px-3 sm:px-4 py-2 pl-8 sm:pl-10 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
-            />
-            <FontAwesomeIcon
-              icon={faMagnifyingGlass}
-              className="absolute left-2 sm:left-3 top-2.5 h-4 w-4 text-gray-400"
-            />
-          </div>
+        {/* Identificação discreta da plataforma - Oculta em mobile */}
+        <div className="hidden sm:flex items-center gap-2 text-xs text-gray-500">
+          <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-medium ${theme.headerBadge}`}>
+            pratiCA • {theme.label}
+          </span>
         </div>
 
         {/* Lado direito com notificações, usuário e logout */}
@@ -176,15 +179,20 @@ const Header = ({ usuario }) => {
           {/* Central de Notificações Dropdown */}
           <div className="relative" ref={dropdownRef}>
             <button
-              onClick={() => setDropdownAberto(!dropdownAberto)}
+              onClick={() => {
+                const proximo = !dropdownAberto;
+                setDropdownAberto(proximo);
+                if (proximo) carregarNotificacoes();
+              }}
               className="relative p-1.5 sm:p-2 text-gray-500 hover:text-gray-700 transition-colors focus:outline-none"
+              aria-label="Notificações"
             >
               <FontAwesomeIcon
                 icon={faBell}
                 className="w-4 h-4 sm:w-5 sm:h-5"
               />
               {naoLidas > 0 && (
-                <span className="absolute top-0 right-0 min-w-4 h-4 bg-red-500 rounded-full text-[8px] sm:text-[10px] font-bold text-white flex items-center justify-center px-0.5 sm:px-1">
+                <span className={`absolute top-0 right-0 min-w-4 h-4 rounded-full text-[8px] sm:text-[10px] font-bold text-white flex items-center justify-center px-0.5 sm:px-1 ${theme.accent === 'blue' ? 'bg-blue-600' : theme.accent === 'violet' ? 'bg-violet-600' : theme.accent === 'slate' ? 'bg-slate-700' : 'bg-emerald-600'}`}>
                   {naoLidas}
                 </span>
               )}
@@ -199,7 +207,7 @@ const Header = ({ usuario }) => {
                   {naoLidas > 0 && (
                     <button
                       onClick={handleMarcarTodasComoLidas}
-                      className="text-xs text-emerald-600 hover:text-emerald-700 font-medium whitespace-nowrap"
+                      className={`text-xs font-medium whitespace-nowrap ${theme.accent === 'blue' ? 'text-blue-600 hover:text-blue-700' : theme.accent === 'violet' ? 'text-violet-600 hover:text-violet-700' : theme.accent === 'slate' ? 'text-slate-600 hover:text-slate-800' : 'text-emerald-600 hover:text-emerald-700'}`}
                     >
                       Marcar tudo
                     </button>
@@ -216,7 +224,7 @@ const Header = ({ usuario }) => {
                       <div
                         key={notif.id}
                         onClick={() => handleNotificacaoClick(notif)}
-                        className={`p-2 sm:p-4 border-b border-gray-50 flex gap-2 sm:gap-3 cursor-pointer transition-colors hover:bg-gray-50 ${!notif.lida ? "bg-emerald-50/30" : ""}`}
+                        className={`p-2 sm:p-4 border-b border-gray-50 flex gap-2 sm:gap-3 cursor-pointer transition-colors hover:bg-gray-50 ${!notif.lida ? (theme.accent === 'blue' ? 'bg-blue-50/40' : theme.accent === 'violet' ? 'bg-violet-50/40' : theme.accent === 'slate' ? 'bg-slate-100/70' : 'bg-emerald-50/30') : ''}`}
                         title={
                           notif.link_destino
                             ? "Clique para abrir a página relacionada"
@@ -252,7 +260,7 @@ const Header = ({ usuario }) => {
                             {notif.mensagem}
                           </p>
                           {notif.link_destino && (
-                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-600 mt-1">
+                            <span className={`inline-flex items-center gap-1 text-[10px] font-semibold mt-1 ${theme.accent === 'blue' ? 'text-blue-600' : theme.accent === 'violet' ? 'text-violet-600' : theme.accent === 'slate' ? 'text-slate-700' : 'text-emerald-600'}`}>
                               <FontAwesomeIcon
                                 icon={faArrowUpRightFromSquare}
                                 className="w-2.5 h-2.5"

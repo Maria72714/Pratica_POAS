@@ -1,7 +1,7 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faClock, faCalendarDay, faLocationDot } from '@fortawesome/free-solid-svg-icons';
 
-export default function CardAgendamento({ appointment }) {
+export default function CardAgendamento({ appointment, role = 'aluno' }) {
   if (!appointment) {
     return (
       <p className="text-gray-500 text-xs text-center py-6">
@@ -18,10 +18,17 @@ export default function CardAgendamento({ appointment }) {
 
   const status = appointment.status || 'Status não informado';
 
+  const statusThemes = {
+    aluno: 'bg-emerald-100 text-emerald-800 border border-emerald-200',
+    professor: 'bg-blue-100 text-blue-800 border border-blue-200',
+    mediador: 'bg-amber-100 text-amber-800 border border-amber-200',
+    admin: 'bg-slate-100 text-slate-800 border border-slate-200',
+  };
+
   const statusColor =
     status.toLowerCase() === 'agendado'
-      ? 'bg-emerald-100 text-emerald-700'
-      : 'bg-gray-100 text-gray-700';
+      ? statusThemes[role]
+      : 'bg-gray-100 text-gray-700 border border-gray-200';
 
   const local = appointment.id_sala
     ? `Sala ${appointment.id_sala}`

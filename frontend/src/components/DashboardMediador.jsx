@@ -22,12 +22,14 @@ import {
   selarSolicitacao,
   removerSeloSolicitacao,
 } from "../services/aluno/solicitacao";
-import { fetchLaudosPnee, avaliarLaudoPnee } from "../services/api";
+import { fetchLaudosPnee, avaliarLaudoPnee, abrirLaudo, lerUsuarioLocal } from "../services/api";
 import ChatAtendimento from "./ChatAtendimento";
 import { apiFetch, apiJson } from "../services/httpClient";
 import PageShell from "./ui/PageShell";
 import PageHeader from "./ui/PageHeader";
 import Loading from "./ui/Loading";
+import ConfirmModal from "./ui/ConfirmModal";
+import { useToast } from "../context/ToastContext";
 import { isFimDeSemana, isFeriadoOuRecesso } from "../data/calendarioAcademico";
 
 async function buscarAtendimentosMediadorTai() {
@@ -75,123 +77,179 @@ async function criarSolicitacaoPorMediador(payload) {
   });
 }
 
-// ── Componente de Selo do Mediador ───────────────────────────────────────────
-function SeloMediador({ aprovado }) {
-  if (!aprovado) return null;
-  return (
-    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold border border-emerald-300">
-      <FontAwesomeIcon icon={faCircleCheck} className="w-3.5 h-3.5 shrink-0" />
-      Selo do Mediador
-    </span>
-  );
-}
-
 // ── Aba: Laudos PNEE ─────────────────────────────────────────────────────────
-function AbaLaudos({ laudosPnee, carregando, processandoId, onAvaliar }) {
+function AbaLaudos({ laudosPnee, carregando, processandoId, onSolicitarAvaliacao }) {
+  const [filtro, setFiltro] = useState("todos");
+  const [abrindoLaudoId, setAbrindoLaudoId] = useState(null);
+  const toast = useToast();
+
+  const handleAbrirLaudo = async (item) => {
+    try {
+      setAbrindoLaudoId(item.aluno_id);
+      await abrirLaudo(item.url_laudo);
+    } catch (error) {
+      toast.error(error.message || "Não foi possível abrir o laudo anexado.");
+    } finally {
+      setAbrindoLaudoId(null);
+    }
+  };
+
+  const filtrados = laudosPnee.filter((item) => {
+    const st = item.status_pnee || (item.necessidades_especiais ? "approved" : "pending");
+    if (filtro === "pending") return st === "pending";
+    if (filtro === "approved") return st === "approved" || item.necessidades_especiais;
+    if (filtro === "rejected") return st === "rejected";
+    return true;
+  });
+
   return (
-    <div className="p-6">
+    <div className="p-6 space-y-4">
+      {!carregando && laudosPnee.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {[
+            { id: "todos", label: `Todos (${laudosPnee.length})` },
+            {
+              id: "pending",
+              label: `Aguardando (${laudosPnee.filter((l) => (l.status_pnee || (l.necessidades_especiais ? "approved" : "pending")) === "pending").length})`,
+            },
+            {
+              id: "approved",
+              label: `Aprovados (${laudosPnee.filter((l) => l.necessidades_especiais).length})`,
+            },
+            {
+              id: "rejected",
+              label: `Recusados (${laudosPnee.filter((l) => l.status_pnee === "rejected").length})`,
+            },
+          ].map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setFiltro(f.id)}
+              className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+                filtro === f.id
+                  ? "bg-[#4a1575] text-white border-[#4a1575]"
+                  : "bg-white text-slate-600 border-slate-200 hover:bg-violet-50"
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+      )}
+
       {carregando ? (
         <Loading texto="Carregando laudos médicos..." />
-      ) : laudosPnee.length === 0 ? (
+      ) : filtrados.length === 0 ? (
         <div className="text-center py-12 text-gray-400">
           <FontAwesomeIcon
             icon={faClipboardList}
             className="w-10 h-10 mx-auto text-gray-300 mb-2"
           />
           <p className="font-semibold text-gray-700">
-            Nenhum laudo pendente para análise.
+            Nenhum laudo encontrado para este filtro.
           </p>
           <p className="text-xs text-gray-400 mt-1">
-            Os alunos que anexarem laudos aparecerão aqui.
+            Os alunos que anexarem laudos aparecerão aqui para validação.
           </p>
         </div>
       ) : (
         <div className="space-y-4">
-          {laudosPnee.map((item) => (
-            <div
-              key={item.aluno_id}
-              className="border border-gray-200 rounded-xl bg-gray-50/50 p-5 space-y-4"
-            >
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-gray-200 pb-3">
-                <div>
-                  <h4 className="text-base font-bold text-gray-900">
-                    {item.nome}
-                  </h4>
-                  <p className="text-xs text-gray-500">
-                    Matrícula: {item.matricula} • Turma: {item.turma_nome} •
-                    Curso: {item.curso_nome}
-                  </p>
-                </div>
-                <span
-                  className={`self-start sm:self-auto px-3 py-1 rounded-full text-xs font-semibold ${
-                    item.necessidades_especiais
-                      ? "bg-emerald-100 text-emerald-800"
-                      : "bg-amber-100 text-amber-800"
-                  }`}
-                >
-                  {item.necessidades_especiais
-                    ? "PNEE Aprovado"
-                    : "Aguardando Validação"}
-                </span>
-              </div>
+          {filtrados.map((item) => {
+            const statusPnee =
+              item.status_pnee || (item.necessidades_especiais ? "approved" : "pending");
+            const aprovado = Boolean(item.necessidades_especiais);
+            const recusado = statusPnee === "rejected";
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                <div className="bg-white p-3 rounded-xl border border-gray-200 space-y-1">
-                  <span className="font-semibold text-gray-700 block">
-                    Dados de Contato:
-                  </span>
-                  <p className="text-gray-600">
-                    E-mail: {item.email || "Não informado"}
-                  </p>
-                  <p className="text-gray-600">
-                    Aluno autodeclarou necessidade de atendimento inclusivo
-                    (TAI).
-                  </p>
-                </div>
-                <div className="bg-white p-3 rounded-xl border border-gray-200 flex flex-col justify-between">
+            return (
+              <div
+                key={item.aluno_id}
+                className="border border-gray-200 rounded-xl bg-gray-50/50 p-5 space-y-4"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-gray-200 pb-3">
                   <div>
-                    <span className="font-semibold text-gray-700 block mb-1">
-                      Comprovante Médico / Laudo:
+                    <h4 className="text-base font-bold text-gray-900">
+                      {item.nome}
+                    </h4>
+                    <p className="text-xs text-gray-500">
+                      Matrícula: {item.matricula} • Turma: {item.turma_nome} •
+                      Curso: {item.curso_nome}
+                    </p>
+                  </div>
+                  <span
+                    className={`self-start sm:self-auto px-3 py-1 rounded-full text-xs font-semibold ${
+                      aprovado
+                        ? "bg-emerald-100 text-emerald-800"
+                        : recusado
+                          ? "bg-red-100 text-red-700"
+                          : "bg-violet-100 text-violet-800"
+                    }`}
+                  >
+                    {aprovado
+                      ? "PNEE Aprovado"
+                      : recusado
+                        ? "PNEE Recusado"
+                        : "Aguardando Validação"}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                  <div className="bg-white p-3 rounded-xl border border-gray-200 space-y-1">
+                    <span className="font-semibold text-gray-700 block">
+                      Dados e Necessidade Declarada:
                     </span>
-                    {item.url_laudo ? (
-                      <a
-                        href={item.url_laudo}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 text-purple-700 hover:text-purple-900 font-semibold underline"
-                      >
-                        <FontAwesomeIcon icon={faEye} className="w-4 h-4" />
-                        Visualizar Laudo Anexado
-                      </a>
-                    ) : (
-                      <p className="text-gray-400 italic">
-                        Nenhum arquivo anexado pelo aluno.
-                      </p>
-                    )}
+                    <p className="text-gray-600">
+                      E-mail: {item.email || "Não informado"}
+                    </p>
+                    <p className="text-gray-600">
+                      Tipo de necessidade:{" "}
+                      <strong>{item.tipo_necessidade || "Não especificado"}</strong>
+                    </p>
+                  </div>
+                  <div className="bg-white p-3 rounded-xl border border-gray-200 flex flex-col justify-between">
+                    <div>
+                      <span className="font-semibold text-gray-700 block mb-1">
+                        Comprovante Médico / Laudo:
+                      </span>
+                      {item.url_laudo ? (
+                        <button
+                          type="button"
+                          onClick={() => handleAbrirLaudo(item)}
+                          disabled={abrindoLaudoId === item.aluno_id}
+                          className="inline-flex items-center gap-1.5 text-purple-700 hover:text-purple-900 font-semibold underline disabled:opacity-50"
+                        >
+                          <FontAwesomeIcon icon={faEye} className="w-4 h-4" />
+                          {abrindoLaudoId === item.aluno_id ? "Abrindo laudo..." : "Visualizar Laudo Anexado"}
+                        </button>
+                      ) : (
+                        <p className="text-gray-400 italic">
+                          Nenhum arquivo anexado pelo aluno.
+                        </p>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div className="flex items-center justify-end gap-3 pt-2">
-                <button
-                  onClick={() => onAvaliar(item.aluno_id, false)}
-                  disabled={processandoId === item.aluno_id}
-                  className="px-4 py-2 text-xs font-semibold rounded-xl border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 transition-colors disabled:opacity-50"
-                >
-                  Recusar PNEE
-                </button>
-                <button
-                  onClick={() => onAvaliar(item.aluno_id, true)}
-                  disabled={processandoId === item.aluno_id}
-                  className="px-4 py-2 text-xs font-semibold rounded-xl bg-[#4a1575] hover:bg-[#5b1f86] text-white transition-colors disabled:opacity-50"
-                >
-                  {item.necessidades_especiais
-                    ? "Confirmar Aprovação"
-                    : "Aprovar PNEE"}
-                </button>
+                <div className="flex items-center justify-end gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => onSolicitarAvaliacao(item, false)}
+                    disabled={processandoId === item.aluno_id || recusado}
+                    className="px-4 py-2 text-xs font-semibold rounded-xl border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 transition-colors disabled:opacity-50"
+                  >
+                    {recusado ? "Recusado" : "Recusar PNEE"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSolicitarAvaliacao(item, true)}
+                    disabled={processandoId === item.aluno_id || aprovado}
+                    className="px-4 py-2 text-xs font-semibold rounded-xl bg-[#4a1575] hover:bg-[#5b1f86] text-white transition-colors disabled:opacity-50"
+                  >
+                    {aprovado ? "Aprovado" : "Aprovar PNEE"}
+                  </button>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
@@ -237,14 +295,13 @@ function AbaSolicitacoes({
                 Papel do Mediador: Conceder Selo de Validação PNEE
               </p>
               <p className="text-xs text-purple-700 mt-0.5 leading-relaxed">
-                Você certifica que o aluno PNEE realmente necessita deste
-                atendimento TAI.
+                Você certifica que o aluno PNEE necessita deste atendimento TAI.
                 <strong>
                   {" "}
-                  Quem de fato aprova a solicitação e cria o atendimento é o
-                  professor
+                  Após conceder o selo, a solicitação é liberada para o professor
+                  aprovar e definir data, horário e local
                 </strong>
-                , mas o professor pode aprovar tendo o selo ou mesmo sem ele.
+                .
               </p>
             </div>
           </div>
@@ -274,7 +331,7 @@ function AbaSolicitacoes({
                       Validado com Selo PNEE
                     </span>
                   ) : (
-                    <span className="inline-flex items-center rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-700">
+                    <span className="inline-flex items-center rounded-full bg-violet-50 px-3 py-1 text-xs font-semibold text-violet-700">
                       Aguardando Selo (Opcional)
                     </span>
                   )}
@@ -378,7 +435,7 @@ function AbaSolicitacoes({
                 {s.tem_selo ? (
                   <button
                     type="button"
-                    onClick={() => onRemoverSelo(s.id)}
+                    onClick={() => onRemoverSelo(s)}
                     disabled={processandoId === s.id}
                     className="inline-flex items-center justify-center rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-60 transition-colors"
                   >
@@ -387,7 +444,7 @@ function AbaSolicitacoes({
                 ) : (
                   <button
                     type="button"
-                    onClick={() => onSelar(s.id)}
+                    onClick={() => onSelar(s)}
                     disabled={processandoId === s.id}
                     className="inline-flex items-center gap-2 justify-center rounded-xl bg-purple-700 px-4 py-2 text-xs font-semibold text-white hover:bg-purple-800 disabled:opacity-60 transition-colors shadow-xs"
                   >
@@ -415,12 +472,11 @@ function AbaSolicitacoes({
 
 // ── Aba: Criar Solicitação por Aluno ─────────────────────────────────────────
 function AbaCriarSolicitacao({ usuario }) {
+  const toast = useToast();
   const [alunosPnee, setAlunosPnee] = useState([]);
   const [disciplinas, setDisciplinas] = useState([]);
   const [carregando, setCarregando] = useState(true);
   const [enviando, setEnviando] = useState(false);
-  const [sucesso, setSucesso] = useState(null);
-  const [erro, setErro] = useState("");
 
   const [form, setForm] = useState({
     matricula_aluno: "",
@@ -433,7 +489,10 @@ function AbaCriarSolicitacao({ usuario }) {
   useEffect(() => {
     Promise.all([buscarAlunosPnee(), buscarDisciplinas()])
       .then(([a, d]) => {
-        setAlunosPnee(a || []);
+        const aprovados = Array.isArray(a)
+          ? a.filter((al) => al.necessidades_especiais)
+          : [];
+        setAlunosPnee(aprovados);
         setDisciplinas(d || []);
       })
       .finally(() => setCarregando(false));
@@ -446,23 +505,23 @@ function AbaCriarSolicitacao({ usuario }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setErro("");
-    setSucesso(null);
 
     if (!form.matricula_aluno || !form.disciplina || !form.tipo_suporte) {
-      setErro(
+      toast.error(
         "Preencha os campos obrigatórios: aluno, disciplina e tipo de suporte.",
       );
       return;
     }
 
     if (form.data_preferencial && isFimDeSemana(form.data_preferencial)) {
-      setErro("Não é permitido solicitar atendimento aos sábados ou domingos.");
+      toast.error(
+        "Não é permitido solicitar atendimento aos sábados ou domingos.",
+      );
       return;
     }
 
     if (form.data_preferencial && isFeriadoOuRecesso(form.data_preferencial)) {
-      setErro(
+      toast.error(
         "Não é permitido solicitar atendimento em dias de feriado ou recesso.",
       );
       return;
@@ -480,7 +539,7 @@ function AbaCriarSolicitacao({ usuario }) {
         data_preferencial: form.data_preferencial || null,
       };
       const resultado = await criarSolicitacaoPorMediador(payload);
-      setSucesso(
+      toast.success(
         `Solicitação #${resultado.id} criada com sucesso para ${resultado.aluno_nome}!`,
       );
       setForm({
@@ -491,7 +550,7 @@ function AbaCriarSolicitacao({ usuario }) {
         data_preferencial: "",
       });
     } catch (err) {
-      setErro(err.message || "Erro ao criar solicitação");
+      toast.error(err.message || "Erro ao criar solicitação");
     } finally {
       setEnviando(false);
     }
@@ -528,21 +587,6 @@ function AbaCriarSolicitacao({ usuario }) {
         </div>
       </div>
 
-      {sucesso && (
-        <div className="mb-4 bg-emerald-50 border border-emerald-300 rounded-xl px-4 py-3 flex items-center gap-2 text-emerald-800 text-sm font-semibold">
-          <FontAwesomeIcon
-            icon={faCheck}
-            className="w-5 h-5 text-emerald-600"
-          />
-          {sucesso}
-        </div>
-      )}
-      {erro && (
-        <div className="mb-4 bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-red-700 text-sm">
-          {erro}
-        </div>
-      )}
-
       <form onSubmit={handleSubmit} className="space-y-5">
         {/* Aluno */}
         <div>
@@ -564,17 +608,13 @@ function AbaCriarSolicitacao({ usuario }) {
               ))}
             </select>
           ) : (
-            <input
-              type="text"
-              name="matricula_aluno"
-              value={form.matricula_aluno}
-              onChange={handleChange}
-              placeholder="Digite a matrícula do aluno"
-              className="w-full rounded-xl border border-gray-300 bg-gray-50 px-3 py-2.5 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-purple-400 focus:border-transparent"
-            />
+            <div className="rounded-xl border border-violet-200 bg-violet-50 px-3 py-2.5 text-xs text-violet-800">
+              Nenhum aluno PNEE aprovado ainda. Aprove o laudo do aluno na aba{" "}
+              <strong>Validação de Laudos PNEE</strong> primeiro.
+            </div>
           )}
           {alunoSelecionado && (
-            <div className="mt-2 flex items-center gap-2 text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-1.5">
+            <div className="mt-2 flex items-center gap-2 text-xs text-violet-700 bg-violet-50 border border-violet-200 rounded-lg px-3 py-1.5">
               <FontAwesomeIcon icon={faCheck} className="w-3.5 h-3.5" />
               {alunoSelecionado.nome} •{" "}
               {alunoSelecionado.email || "E-mail não informado"}
@@ -625,10 +665,14 @@ function AbaCriarSolicitacao({ usuario }) {
             className="w-full rounded-xl border border-gray-300 bg-gray-50 px-3 py-2.5 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-purple-400 focus:border-transparent"
           >
             <option value="">Selecione o tipo de suporte...</option>
+            <option value="Intérprete de Libras">Intérprete de Libras</option>
+            <option value="Apoio Braille / Audiodescrição">Apoio Braille / Audiodescrição</option>
+            <option value="Acompanhamento Pedagógico">Acompanhamento Pedagógico</option>
+            <option value="Apoio à Mobilidade">Apoio à Mobilidade</option>
+            <option value="Suporte para Transtornos">Suporte para Transtornos</option>
             <option value="Prova Oral">Prova Oral</option>
             <option value="Tempo Adicional">Tempo Adicional</option>
             <option value="Material Adaptado">Material Adaptado</option>
-            <option value="Intérprete de Libras">Intérprete de Libras</option>
             <option value="Transcritor">Transcritor</option>
             <option value="Ledor">Ledor</option>
             <option value="Sala Separada">Sala Separada</option>
@@ -703,18 +747,18 @@ function AbaAtendimentosChat({
   const navigate = useNavigate();
   return (
     <div className="p-6">
-      <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-start gap-3 mb-6">
-        <div className="w-8 h-8 rounded-lg bg-emerald-100 flex items-center justify-center shrink-0">
+      <div className="bg-violet-50 border border-violet-200 rounded-xl p-4 flex items-start gap-3 mb-6">
+        <div className="w-8 h-8 rounded-lg bg-violet-100 flex items-center justify-center shrink-0">
           <FontAwesomeIcon
             icon={faCommentDots}
-            className="w-4 h-4 text-emerald-800"
+            className="w-4 h-4 text-violet-800"
           />
         </div>
         <div>
-          <p className="text-xs font-bold text-emerald-900">
+          <p className="text-xs font-bold text-violet-900">
             Canal de Comunicação dos Atendimentos TAI
           </p>
-          <p className="text-xs text-emerald-700 mt-0.5 leading-relaxed">
+          <p className="text-xs text-violet-700 mt-0.5 leading-relaxed">
             Aqui você pode acompanhar as mensagens trocadas entre alunos e
             professores referentes a cada atendimento TAI e interagir
             diretamente pelo chat.
@@ -742,7 +786,7 @@ function AbaAtendimentosChat({
                   <span className="text-xs font-bold uppercase tracking-wider text-purple-700">
                     Atendimento #{atend.id} • {atend.disciplina_nome}
                   </span>
-                  <span className="text-xs px-2.5 py-0.5 rounded-full font-semibold bg-emerald-100 text-emerald-800">
+                  <span className="text-xs px-2.5 py-0.5 rounded-full font-semibold bg-violet-100 text-violet-800">
                     {atend.status}
                   </span>
                   {atend.tem_selo && (
@@ -804,7 +848,7 @@ function AbaAtendimentosChat({
                 <button
                   type="button"
                   onClick={() => navigate(`/ca/${atend.id}`)}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-white text-emerald-700 border border-emerald-200 hover:bg-emerald-50 transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-white text-violet-700 border border-violet-200 hover:bg-violet-50 transition-colors"
                 >
                   <FontAwesomeIcon
                     icon={faArrowUpRightFromSquare}
@@ -822,8 +866,8 @@ function AbaAtendimentosChat({
                   }
                   className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all shadow-xs ${
                     chatAtendimentoId === atend.id
-                      ? "bg-emerald-600 text-white"
-                      : "bg-emerald-700 hover:bg-emerald-800 text-white"
+                      ? "bg-violet-600 text-white"
+                      : "bg-violet-700 hover:bg-violet-800 text-white"
                   }`}
                 >
                   <FontAwesomeIcon icon={faCommentDots} className="w-4 h-4" />
@@ -841,9 +885,15 @@ function AbaAtendimentosChat({
 }
 
 // ── Componente Principal ─────────────────────────────────────────────────────
-const DashboardMediador = () => {
-  const [usuario, setUsuario] = useState(null);
-  const [abaAtiva, setAbaAtiva] = useState("laudos");
+const DashboardMediador = ({ abaPadrao = "laudos" }) => {
+  const toast = useToast();
+  const [usuario] = useState(() => lerUsuarioLocal(null));
+  const [abaAtiva, setAbaAtiva] = useState(abaPadrao);
+  const [prevAbaPadrao, setPrevAbaPadrao] = useState(abaPadrao);
+  if (prevAbaPadrao !== abaPadrao) {
+    setPrevAbaPadrao(abaPadrao);
+    setAbaAtiva(abaPadrao);
+  }
 
   const [solicitacoesPendentes, setSolicitacoesPendentes] = useState([]);
   const [carregandoSolicitacoes, setCarregandoSolicitacoes] = useState(true);
@@ -858,6 +908,10 @@ const DashboardMediador = () => {
   const [carregandoAtendimentos, setCarregandoAtendimentos] = useState(true);
   const [chatAtendimentoId, setChatAtendimentoId] = useState(null);
   const [chatTitulo, setChatTitulo] = useState("Chat do Atendimento");
+
+  // Modais de confirmação
+  const [modalLaudo, setModalLaudo] = useState(null); // { item, aprovado }
+  const [modalSelo, setModalSelo] = useState(null); // { sol, acao: "selar" | "remover" }
 
   const carregarSolicitacoes = async () => {
     try {
@@ -893,9 +947,6 @@ const DashboardMediador = () => {
   };
 
   useEffect(() => {
-    const dados =
-      localStorage.getItem("usuario") || localStorage.getItem("suap_user");
-    if (dados) setUsuario(JSON.parse(dados));
     carregarSolicitacoes();
     carregarLaudos();
     carregarAtendimentos();
@@ -903,45 +954,45 @@ const DashboardMediador = () => {
 
   const nomeMediador = usuario?.nome ? usuario.nome.split(" ")[0] : "Mediador";
 
-  const handleSelarSolicitacao = async (solicitacaoId) => {
-    setProcessandoSolicitacaoId(solicitacaoId);
+  const confirmarSelo = async (motivo) => {
+    if (!modalSelo) return;
+    const { sol, acao } = modalSelo;
+    setProcessandoSolicitacaoId(sol.id);
     try {
-      const mediadorId = usuario?.id || usuario?.matricula || null;
-      await selarSolicitacao(solicitacaoId, mediadorId);
+      if (acao === "selar") {
+        const mediadorId = usuario?.id || usuario?.matricula || null;
+        await selarSolicitacao(sol.id, mediadorId);
+        toast.success(
+          `Selo de Validação PNEE concedido à solicitação #${sol.id}! O professor já pode aprovar e agendar.`,
+        );
+      } else {
+        await removerSeloSolicitacao(sol.id, motivo || null);
+        toast.info(`Selo removido da solicitação #${sol.id}.`);
+      }
+      setModalSelo(null);
       await carregarSolicitacoes();
-      alert(
-        `Selo de Validação PNEE concedido à solicitação #${solicitacaoId}! O professor já pode visualizar a validação.`,
-      );
     } catch (error) {
-      alert(error.message || "Erro ao conceder selo");
+      toast.error(error.message || "Erro ao atualizar selo.");
     } finally {
       setProcessandoSolicitacaoId(null);
     }
   };
 
-  const handleRemoverSelo = async (solicitacaoId) => {
-    setProcessandoSolicitacaoId(solicitacaoId);
+  const confirmarAvaliacaoLaudo = async (motivo) => {
+    if (!modalLaudo) return;
+    const { item, aprovado } = modalLaudo;
+    setProcessandoLaudoId(item.aluno_id);
     try {
-      await removerSeloSolicitacao(solicitacaoId);
-      await carregarSolicitacoes();
-      alert(`Selo do mediador removido da solicitação #${solicitacaoId}.`);
-    } catch (error) {
-      alert(error.message || "Erro ao remover selo");
-    } finally {
-      setProcessandoSolicitacaoId(null);
-    }
-  };
-
-  const handleAvaliarLaudo = async (alunoId, aprovado) => {
-    setProcessandoLaudoId(alunoId);
-    try {
-      await avaliarLaudoPnee(alunoId, aprovado);
+      await avaliarLaudoPnee(item.aluno_id, aprovado, motivo || null);
+      setModalLaudo(null);
       await carregarLaudos();
-      alert(
-        `Laudo do aluno ${aprovado ? "Aprovado" : "Recusado"} com sucesso!`,
+      toast.success(
+        aprovado
+          ? `PNEE de ${item.nome} aprovado! O menu 'Solicitar Atendimento' foi liberado para o aluno.`
+          : `Laudo PNEE de ${item.nome} recusado.`,
       );
     } catch (error) {
-      alert(error.message || "Erro ao avaliar laudo PNEE");
+      toast.error(error.message || "Erro ao avaliar laudo PNEE");
     } finally {
       setProcessandoLaudoId(null);
     }
@@ -952,26 +1003,28 @@ const DashboardMediador = () => {
     setChatTitulo(titulo || "Chat do Atendimento");
   };
 
-  const laudosPendentes = laudosPnee.filter((l) => !l.necessidades_especiais);
+  const laudosPendentes = laudosPnee.filter(
+    (l) => (l.status_pnee || (l.necessidades_especiais ? "approved" : "pending")) === "pending",
+  );
 
   const abas = [
     {
       id: "laudos",
       label: "Validação de Laudos PNEE",
       badge: laudosPnee.length,
-      badgeCor: "bg-purple-100 text-purple-800",
+      badgeCor: "bg-violet-100 text-violet-800",
     },
     {
       id: "solicitacoes",
       label: "Solicitações TAI",
       badge: solicitacoesPendentes.length,
-      badgeCor: "bg-amber-100 text-amber-800",
+      badgeCor: "bg-violet-100 text-violet-800",
     },
     {
       id: "atendimentos",
       label: "Atendimentos & Chat",
       badge: atendimentosTai.length,
-      badgeCor: "bg-emerald-100 text-emerald-800",
+      badgeCor: "bg-violet-100 text-violet-800",
     },
     { id: "criar", label: "Criar por Aluno", badge: null, badgeCor: "" },
   ];
@@ -988,11 +1041,11 @@ const DashboardMediador = () => {
       {/* Cards de Métricas */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
         <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 flex items-center gap-4">
-          <div className="w-12 h-12 rounded-full bg-purple-50 text-purple-700 flex items-center justify-center shrink-0">
+          <div className="w-12 h-12 rounded-full bg-violet-50 text-violet-700 flex items-center justify-center shrink-0">
             <FontAwesomeIcon icon={faFileLines} className="w-6 h-6" />
           </div>
           <div>
-            <span className="text-2xl font-bold text-purple-900 block leading-tight">
+            <span className="text-2xl font-bold text-violet-700 block leading-tight">
               {laudosPendentes.length}
             </span>
             <span className="text-xs text-gray-500 font-medium">
@@ -1016,11 +1069,11 @@ const DashboardMediador = () => {
         </div>
 
         <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 flex items-center gap-4">
-          <div className="w-12 h-12 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+          <div className="w-12 h-12 rounded-full bg-violet-50 text-violet-700 flex items-center justify-center shrink-0">
             <FontAwesomeIcon icon={faShieldHalved} className="w-6 h-6" />
           </div>
           <div>
-            <span className="text-2xl font-bold text-emerald-700 block leading-tight">
+            <span className="text-2xl font-bold text-violet-700 block leading-tight">
               {laudosPnee.filter((l) => l.necessidades_especiais).length}
             </span>
             <span className="text-xs text-gray-500 font-medium">
@@ -1062,7 +1115,9 @@ const DashboardMediador = () => {
             laudosPnee={laudosPnee}
             carregando={carregandoLaudos}
             processandoId={processandoLaudoId}
-            onAvaliar={handleAvaliarLaudo}
+            onSolicitarAvaliacao={(item, aprovado) =>
+              setModalLaudo({ item, aprovado })
+            }
           />
         )}
         {abaAtiva === "solicitacoes" && (
@@ -1070,8 +1125,8 @@ const DashboardMediador = () => {
             solicitacoes={solicitacoesPendentes}
             carregando={carregandoSolicitacoes}
             processandoId={processandoSolicitacaoId}
-            onSelar={handleSelarSolicitacao}
-            onRemoverSelo={handleRemoverSelo}
+            onSelar={(sol) => setModalSelo({ sol, acao: "selar" })}
+            onRemoverSelo={(sol) => setModalSelo({ sol, acao: "remover" })}
           />
         )}
         {abaAtiva === "atendimentos" && (
@@ -1094,6 +1149,58 @@ const DashboardMediador = () => {
           onFechar={() => setChatAtendimentoId(null)}
         />
       )}
+
+      {/* Modal: Avaliar Laudo PNEE */}
+      <ConfirmModal
+        open={Boolean(modalLaudo)}
+        title={
+          modalLaudo?.aprovado
+            ? `Aprovar cadastro PNEE de ${modalLaudo?.item?.nome || ""}?`
+            : `Recusar cadastro PNEE de ${modalLaudo?.item?.nome || ""}?`
+        }
+        description={
+          modalLaudo?.aprovado
+            ? "Ao aprovar, o aluno receberá uma notificação e terá a opção 'Solicitar Atendimento' (TAI) liberada imediatamente."
+            : "O aluno será notificado de que o laudo não foi aprovado e continuará com acesso de aluno regular."
+        }
+        confirmLabel={modalLaudo?.aprovado ? "Aprovar PNEE" : "Recusar PNEE"}
+        cancelLabel="Cancelar"
+        variant={modalLaudo?.aprovado ? "violet" : "danger"}
+        loading={processandoLaudoId === modalLaudo?.item?.aluno_id}
+        showReason={!modalLaudo?.aprovado}
+        requireReason={!modalLaudo?.aprovado}
+        reasonLabel="Motivo da recusa (enviado ao aluno)"
+        reasonPlaceholder="Ex.: Documento ilegível ou incompleto. Por favor, reenvie o laudo completo."
+        onConfirm={confirmarAvaliacaoLaudo}
+        onClose={() => setModalLaudo(null)}
+      />
+
+      {/* Modal: Conceder ou Remover Selo */}
+      <ConfirmModal
+        open={Boolean(modalSelo)}
+        title={
+          modalSelo?.acao === "selar"
+            ? `Conceder Selo PNEE à solicitação #${modalSelo?.sol?.id || ""}?`
+            : `Remover Selo PNEE da solicitação #${modalSelo?.sol?.id || ""}?`
+        }
+        description={
+          modalSelo?.acao === "selar"
+            ? `Você está validando a necessidade de ${modalSelo?.sol?.aluno?.nome || "aluno"} em ${modalSelo?.sol?.disciplina_nome || ""}. O professor poderá aprovar e agendar em seguida.`
+            : "Ao remover o selo, a solicitação deixa de aparecer para aprovação do professor e o aluno será notificado."
+        }
+        confirmLabel={
+          modalSelo?.acao === "selar" ? "Conceder Selo" : "Remover Selo"
+        }
+        cancelLabel="Cancelar"
+        variant={modalSelo?.acao === "selar" ? "violet" : "danger"}
+        loading={processandoSolicitacaoId === modalSelo?.sol?.id}
+        showReason={modalSelo?.acao === "remover"}
+        requireReason={false}
+        reasonLabel="Motivo da remoção do selo (opcional)"
+        reasonPlaceholder="Informe uma orientação para o aluno..."
+        onConfirm={confirmarSelo}
+        onClose={() => setModalSelo(null)}
+      />
     </PageShell>
   );
 };

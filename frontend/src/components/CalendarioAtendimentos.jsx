@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faChevronLeft,
@@ -17,6 +17,11 @@ import {
   isFeriadoOuRecesso,
 } from "../data/calendarioAcademico";
 import { abrirNoGoogleCalendar } from "../utils/googleCalendar";
+import {
+  normalizarStatusAtendimento,
+  classeBadgeStatus,
+} from "../utils/statusAtendimento";
+import { useToast } from "../context/ToastContext";
 
 const MESES = [
   "Janeiro",
@@ -79,23 +84,24 @@ export default function CalendarioAtendimentos({
   diaSelecionado: diaSelecionadoProp,
   onSelectDia,
 }) {
+  const toast = useToast();
   const hoje = new Date();
   const [mesAtual, setMesAtual] = useState(hoje.getMonth());
   const [anoAtual, setAnoAtual] = useState(hoje.getFullYear());
   const [diaInterno, setDiaInterno] = useState(null);
+  const modoSelecao = typeof onSelectDia === "function";
 
   const diaSelecionado =
     diaSelecionadoProp !== undefined ? diaSelecionadoProp : diaInterno;
   const setDiaSelecionado = (dia) => {
-    if (dia && isFimDeSemana(dia)) {
-      window.alert(
-        "Não é permitido solicitar atendimento aos sábados ou domingos.",
-      );
+    if (modoSelecao && dia && isFimDeSemana(dia)) {
+      toast.warning("Não é permitido solicitar atendimento aos sábados ou domingos.");
       return;
     }
-    if (dia && isFeriadoOuRecesso(dia)) {
-      window.alert(
-        "Não é permitido solicitar atendimento em dias de feriado ou recesso.",
+    if (modoSelecao && dia && isFeriadoOuRecesso(dia)) {
+      const ev = getEventoDoDia(dia);
+      toast.warning(
+        `Não é permitido solicitar atendimento em dias de feriado ou recesso${ev?.descricao ? ` (${ev.descricao})` : ""}.`,
       );
       return;
     }
@@ -221,7 +227,6 @@ export default function CalendarioAtendimentos({
                 hoje.getDate() === diaNum &&
                 hoje.getMonth() === mesAtual &&
                 hoje.getFullYear() === anoAtual;
-              const isFimDeSemanaDia = isFimDeSemana(dataISO);
 
               return (
                 <div
@@ -263,15 +268,7 @@ export default function CalendarioAtendimentos({
                     {agsDoDia.slice(0, 2).map((ag, idx) => (
                       <div
                         key={idx}
-                        className={`text-[9px] sm:text-[10px] font-semibold px-1 py-0.5 rounded truncate ${
-                          ag.status === "Confirmado"
-                            ? "bg-emerald-100 text-emerald-800"
-                            : ag.status === "Pendente"
-                              ? "bg-amber-100 text-amber-800"
-                              : ag.status === "Concluído"
-                                ? "bg-blue-100 text-blue-800"
-                                : "bg-gray-100 text-gray-700"
-                        }`}
+                        className={`text-[9px] sm:text-[10px] font-semibold px-1 py-0.5 rounded truncate ${classeBadgeStatus(ag.status)}`}
                       >
                         {ag.disciplina || "Atendimento"}
                       </div>
@@ -358,15 +355,9 @@ export default function CalendarioAtendimentos({
                       {item.disciplina}
                     </span>
                     <span
-                      className={`text-[10px] font-semibold px-2 py-0.5 rounded ${
-                        item.status === "Confirmado"
-                          ? "bg-emerald-100 text-emerald-800"
-                          : item.status === "Pendente"
-                            ? "bg-amber-100 text-amber-800"
-                            : "bg-gray-100 text-gray-700"
-                      }`}
+                      className={`text-[10px] font-semibold px-2 py-0.5 rounded ${classeBadgeStatus(item.status)}`}
                     >
-                      {item.status}
+                      {normalizarStatusAtendimento(item.status)}
                     </span>
                   </div>
 
@@ -438,7 +429,10 @@ export default function CalendarioAtendimentos({
 
                   <div className="flex items-center gap-2 pt-1 border-t border-gray-100 flex-wrap">
                     <button
-                      onClick={() => abrirNoGoogleCalendar(item)}
+                      onClick={() => {
+                        const res = abrirNoGoogleCalendar(item);
+                        if (!res.ok) toast.error(res.erro);
+                      }}
                       className="flex-1 py-1 px-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-[10px] font-semibold rounded transition-colors text-center"
                     >
                       Google Calendar
