@@ -14,7 +14,14 @@ logger = logging.getLogger(__name__)
 
 # Cache simples em memória para tokens validados
 _auth_cache = {}
+_revoked_tokens: set[str] = set()
 _CACHE_TTL = 300  # 5 minutos
+
+
+def revoke_token(token: str) -> None:
+    if token:
+        _revoked_tokens.add(token)
+        _auth_cache.pop(token, None)
 
 
 def _get_cached_auth(token: str):
@@ -41,6 +48,7 @@ def _is_public_request(method: str, path: str) -> bool:
         ("POST", "/api/login"),
         ("POST", "/api/auth/suap"),
         ("POST", "/api/usuarios/mediador/solicitar"),
+        ("POST", "/api/pets/"),
     }:
         return True
 
@@ -53,7 +61,7 @@ def _is_public_request(method: str, path: str) -> bool:
             return True
         if path == "/api/disciplinas":
             return True
-        if path.startswith("/api/uploads/laudos"):
+        if path == "/api/pets/" or path.startswith("/api/pets/imagem/"):
             return True
 
     return False
@@ -81,13 +89,15 @@ class JWTAuthMiddleware(BaseHTTPMiddleware):
             return JSONResponse(status_code=401, content={"detail": "Autenticação necessária."})
 
         token = auth_header.split(" ", 1)[1].strip()
-        
+        if token in _revoked_tokens:
+            return JSONResponse(status_code=401, content={"detail": "Sessão encerrada. Faça login novamente."})
+
         # Verificar cache primeiro
         cached_user = _get_cached_auth(token)
         if cached_user:
             request.state.user = cached_user
             return await call_next(request)
-        
+
         session = None
         try:
             session = Session(engine)

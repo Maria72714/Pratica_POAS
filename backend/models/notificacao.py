@@ -14,8 +14,7 @@ class Notificacao(SQLModel, table=True):
     # Rota interna do frontend para onde o usuário deve ser levado ao clicar
     # na notificação (ex.: "/ca/12", "/agendamentos", "/professor/atendimentos").
     link_destino: str | None = Field(default=None, max_length=300)
-    lida: bool = Field(default=False)   
     criado_em: datetime = Field(default_factory=datetime.now)
-    lido_em: datetime | None = None
+    # O estado de leitura é por destinatário e fica em UsuarioNotificacao.
 
     usuarios: List["Usuario"] = Relationship(back_populates='notificacoes', link_model=UsuarioNotificacao)

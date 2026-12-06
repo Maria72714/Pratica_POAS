@@ -53,10 +53,8 @@ else:
 
 
 def create_db():
-    if environment == "production":
-        return
-    if os.getenv("DB_CREATE_ALL", "false").lower() in {"1", "true", "yes"}:
-        SQLModel.metadata.create_all(engine)
+    """O schema é criado exclusivamente pelas migrações do Alembic."""
+    return
 
 
 def get_session():
