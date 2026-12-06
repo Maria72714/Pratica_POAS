@@ -272,11 +272,11 @@ class AlunoService:
             turma = get_turma(a.turma_id) if a.turma_id else None
             curso = get_curso(a.curso_id) if a.curso_id else None
 
-            # Monta URL pública para o laudo
+            # URL relativa servida por rota autenticada (o laudo não é mais
+            # público). O frontend baixa via apiFetch, enviando o token.
             url_laudo = None
             if a.laudo_path:
-                nome_arquivo = Path(a.laudo_path).name
-                url_laudo = f"http://localhost:8000/api/uploads/laudos/{nome_arquivo}"
+                url_laudo = f"/alunos/{a.id}/laudo"
 
             resultado.append({
                 "aluno_id": a.id,
@@ -286,14 +286,15 @@ class AlunoService:
                 "turma_nome": turma["nome"] if turma else (a.turma_id or "Não informada"),
                 "curso_nome": curso["nome"] if curso else "Não informado",
                 "necessidades_especiais": a.necessidades_especiais,
+                "tipo_necessidade": a.tipo_necessidade,
                 "laudo_path": a.laudo_path,
                 "url_laudo": url_laudo,
                 "status_pnee": getattr(a, "pnee_status", "approved" if a.necessidades_especiais else "pending"),
             })
         return resultado
 
-    def avaliar_laudo_pnee(self, aluno_id: int | str, aprovado: bool):
-        """Permite ao Mediador aprovar ou recusar o status de PNEE do aluno com base no laudo."""
+    def avaliar_laudo_pnee(self, aluno_id: int | str, aprovado: bool, motivo: str | None = None):
+        """Permite ao Mediador/Admin aprovar ou recusar o status de PNEE do aluno com base no laudo."""
         aluno = None
         if isinstance(aluno_id, int):
             aluno = self.session.get(Aluno, aluno_id)
@@ -313,8 +314,37 @@ class AlunoService:
         self.aluno_repository.update(aluno)
 
         u = self.session.get(Usuario, aluno.id)
+
+        try:
+            from services.notification_service import NotificationService
+
+            notif = NotificationService(self.session)
+            if aprovado:
+                notif.notificar_usuario(
+                    usuario_id=aluno.id,
+                    titulo="Cadastro PNEE Aprovado!",
+                    mensagem="Seu laudo foi validado. A opção 'Solicitar Atendimento' (TAI) já está liberada no menu lateral.",
+                    link_destino="/solicitar-atendimento",
+                )
+            else:
+                motivo_txt = (motivo or "").strip()
+                msg = (
+                    f"Sua solicitação de validação PNEE não foi aprovada. Motivo: {motivo_txt}"
+                    if motivo_txt
+                    else "Sua solicitação de validação PNEE não foi aprovada. Verifique seu laudo no Perfil e tente novamente."
+                )
+                notif.notificar_usuario(
+                    usuario_id=aluno.id,
+                    titulo="Validação PNEE Não Aprovada",
+                    mensagem=msg,
+                    link_destino="/perfil",
+                )
+        except Exception:
+            pass
+
         return {
             "message": f"Status PNEE do aluno {u.nome if u else ''} atualizado para {'Aprovado' if aprovado else 'Recusado'}.",
             "aluno_id": aluno.id,
-            "necessidades_especiais": aluno.necessidades_especiais
+            "necessidades_especiais": aluno.necessidades_especiais,
+            "pnee_status": aluno.pnee_status,
         }

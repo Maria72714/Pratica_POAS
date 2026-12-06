@@ -39,7 +39,11 @@ class NotificacaoRouteService:
         vinculos = self.session.exec(
             select(UsuarioNotificacao).where(UsuarioNotificacao.usuario_id == db_user.id)
         ).all()
+        if not vinculos:
+            return []
         ids_notificacoes = [v.notificacao_id for v in vinculos if v.notificacao_id]
+        if not ids_notificacoes:
+            return []
         notificacoes = {
             n.id: n
             for n in self.session.exec(

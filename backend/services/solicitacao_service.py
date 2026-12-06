@@ -1,8 +1,8 @@
-from datetime import date
+from datetime import date, time
 from fastapi import HTTPException
 from sqlmodel import select
 import logging
-import time
+import time as time_module
 
 from models.associativas.aluno_atendimento import AlunoAtendimento
 from models.associativas.professor_disciplina import ProfessorDisciplina
@@ -10,7 +10,7 @@ from models.atendimento import Atendimento
 from models.disciplina import Disciplina
 from models.horario import Horario
 from models.sala import Sala
-from models.enums import StatusSolicitacao, TipoAtendimento, StatusAtendimento
+from models.enums import StatusSolicitacao, TipoAtendimento, StatusAtendimento, ModalidadeAula
 from models.solicitacao import Solicitacao
 from models.users.aluno import Aluno
 from models.users.professor import Professor
@@ -229,14 +229,14 @@ class SolicitacaoService:
             return
 
         # Já sincronizamos há pouco: não repete as chamadas ao SUAP a cada carregamento.
-        if time.time() - _PROFESSORES_SYNC_RECENTE.get(usuario.id, 0) < _PROFESSORES_SYNC_COOLDOWN:
+        if time_module.time() - _PROFESSORES_SYNC_RECENTE.get(usuario.id, 0) < _PROFESSORES_SYNC_COOLDOWN:
             return
 
         token = obter_token(usuario.id)
         if not token:
             return
 
-        _PROFESSORES_SYNC_RECENTE[usuario.id] = time.time()
+        _PROFESSORES_SYNC_RECENTE[usuario.id] = time_module.time()
         try:
             await sincronizar_disciplinas_aluno(self.session, token, aluno_id=aluno.id)
         except Exception as e:
@@ -498,7 +498,13 @@ class SolicitacaoService:
         if not mediador_alvo:
             mediador_alvo = self.session.exec(select(Mediador)).first()
 
-        solicitacao.id_mediador = mediador_alvo.id if mediador_alvo else None
+        if not mediador_alvo:
+            raise HTTPException(
+                status_code=400,
+                detail="Nenhum mediador válido encontrado para conceder o selo.",
+            )
+
+        solicitacao.id_mediador = mediador_alvo.id
         solicitacao = self.repository.update(solicitacao)
 
         usuario_m = self.session.get(Usuario, solicitacao.id_mediador) if solicitacao.id_mediador else None
@@ -527,7 +533,12 @@ class SolicitacaoService:
                 if prof_ids:
                     titulo = "Solicitação TAI com Selo de Mediador"
                     mensagem = f"Uma solicitação TAI em {disc_nome} recebeu selo de validação do mediador e aguarda sua aprovação."
-                    self.notification_service.notificar_multiplos(prof_ids, titulo, mensagem)
+                    self.notification_service.notificar_multiplos(
+                        prof_ids,
+                        titulo,
+                        mensagem,
+                        link_destino="/professor/atendimentos?tab=solicitacoes",
+                    )
                     
         except Exception as exc:
             logger.error(f"[NOTIFICAÇÕES] Erro ao disparar notificação de selo: {exc}")
@@ -540,7 +551,7 @@ class SolicitacaoService:
             "message": "Selo do mediador concedido com sucesso! A aprovação final cabe ao professor."
         }
 
-    def remover_selo_solicitacao(self, solicitacao_id: int):
+    def remover_selo_solicitacao(self, solicitacao_id: int, motivo: str | None = None):
         solicitacao = self.repository.get_by_id(solicitacao_id)
         if not solicitacao:
             raise HTTPException(status_code=404, detail="Solicitação não encontrada")
@@ -548,13 +559,14 @@ class SolicitacaoService:
         solicitacao.id_mediador = None
         self.repository.update(solicitacao)
         
-        # Notificar aluno que mediador recusou
+        # Notificar aluno que mediador removeu o selo
         try:
             disciplina = self.session.get(Disciplina, solicitacao.id_disciplina)
             disc_nome = disciplina.nome if disciplina else "sua disciplina"
             self.notification_service.notificar_mediador_negou_solicitacao(
                 aluno_id=solicitacao.id_aluno,
-                disciplina_nome=disc_nome
+                disciplina_nome=disc_nome,
+                motivo=motivo,
             )
         except Exception as e:
             logger.error(f"Erro ao notificar remoção de selo: {e}")
@@ -565,8 +577,21 @@ class SolicitacaoService:
             "message": "Selo do mediador removido."
         }
 
-    def decidir_solicitacao(self, solicitacao_id: int, status: str, id_professor: int | str | None = None, id_mediador: int | None = None):
-        """O professor é quem de fato aprova ou recusa a solicitação, mas APENAS se o mediador tiver aprovado primeiro."""
+    def decidir_solicitacao(
+        self,
+        solicitacao_id: int,
+        status: str,
+        id_professor: int | str | None = None,
+        id_mediador: int | None = None,
+        motivo: str | None = None,
+        data_atendimento: date | None = None,
+        horario_inicio: time | None = None,
+        horario_termino: time | None = None,
+        sala: str | None = None,
+        modalidade: str | None = None,
+        link_ca_online: str | None = None,
+    ):
+        """O professor é quem de fato aprova ou recusa a solicitação, mas APENAS se o mediador tiver selado primeiro."""
         solicitacao = self.repository.get_by_id(solicitacao_id)
         if not solicitacao:
             raise HTTPException(status_code=404, detail="Solicitação não encontrada")
@@ -576,22 +601,17 @@ class SolicitacaoService:
         if status_normalizado not in valores_validos:
             raise HTTPException(status_code=400, detail="Status inválido. Use 'Aprovado' ou 'Recusado'.")
 
-        # ⚠️ VALIDAÇÃO CRÍTICA: Professor PODE aprovar SÓ se mediador já selou
-        if status_normalizado == StatusSolicitacao.APROVADO.value:
-            # Verificar se mediador já aprovou (status "Selado")
-            from models.enums import StatusSolicitacao as StatusSol
-            
-            # Se a solicitação ainda não foi selada (não tem id_mediador), rejeitar
-            if not solicitacao.id_mediador:
-                raise HTTPException(
-                    status_code=400,
-                    detail="Solicitação ainda não foi aprovada pelo mediador. Aguarde a aprovação antes de aprovar como professor."
-                )
+        # Professor só aprova se mediador já selou
+        if status_normalizado == StatusSolicitacao.APROVADO.value and not solicitacao.id_mediador:
+            raise HTTPException(
+                status_code=400,
+                detail="Solicitação ainda não foi validada com o selo do mediador. Aguarde a validação do mediador antes de aprovar."
+            )
 
-        # Validar se é feriado/recesso ao APROVAR
+        data_escolhida = data_atendimento or solicitacao.data_preferencial or date.today()
+        # Validar se é feriado/recesso/fim de semana ao APROVAR
         if status_normalizado == StatusSolicitacao.APROVADO.value:
-            data_atend = solicitacao.data_preferencial or date.today()
-            data_iso = data_atend.isoformat() if hasattr(data_atend, 'isoformat') else str(data_atend)
+            data_iso = data_escolhida.isoformat() if hasattr(data_escolhida, 'isoformat') else str(data_escolhida)
             if is_feriado_ou_recesso(data_iso):
                 from utils.calendario_academico import get_evento_do_dia
                 evento = get_evento_do_dia(data_iso)
@@ -603,10 +623,28 @@ class SolicitacaoService:
             if is_fim_de_semana(data_iso):
                 raise HTTPException(
                     status_code=400,
-                    detail="Não é permitido confirmar atendimento em finais de semana."
+                    detail="Não é permitido confirmar atendimento em finais de semana. Escolha um dia útil."
                 )
 
+        # Resolve sala, horário e modalidade antes de concluir a atualização
+        from services.atendimento_service import AtendimentoService
+        atend_service = AtendimentoService(self.session)
+        id_sala = atend_service._resolver_sala(sala) if sala else None
+        id_horario = (
+            atend_service._resolver_horario(horario_inicio, horario_termino)
+            if (horario_inicio is not None or horario_termino is not None)
+            else None
+        )
+        modalidade_enum = ModalidadeAula.PRESENCIAL
+        if modalidade:
+            try:
+                modalidade_enum = ModalidadeAula(modalidade)
+            except ValueError:
+                pass
+
         solicitacao.status = status_normalizado
+        if data_atendimento and status_normalizado == StatusSolicitacao.APROVADO.value:
+            solicitacao.data_preferencial = data_atendimento
 
         # Se mediador foi passado opcionalmente, atualiza
         if id_mediador is not None and not solicitacao.id_mediador:
@@ -635,6 +673,7 @@ class SolicitacaoService:
             if prof_row:
                 id_prof_resolvido = prof_row
 
+        atendimento_criado_id = None
         # Quando a solicitação for aprovada pelo professor, cria ou atualiza o Atendimento
         if status_normalizado == StatusSolicitacao.APROVADO.value:
             atendimento_existente = self.session.exec(
@@ -643,15 +682,18 @@ class SolicitacaoService:
 
             disciplina = self.session.get(Disciplina, solicitacao.id_disciplina)
             nome_disciplina = disciplina.nome if disciplina else "Atendimento TAI"
-            data_atend = solicitacao.data_preferencial or date.today()
 
             if not atendimento_existente:
                 novo_atendimento = Atendimento(
                     id_solicitacao=solicitacao.id,
                     id_disciplina=solicitacao.id_disciplina,
                     id_professor=id_prof_resolvido,
-                    data_atendimento=data_atend,
+                    id_sala=id_sala,
+                    id_horario=id_horario,
+                    data_atendimento=data_escolhida,
                     tipo_atendimento=TipoAtendimento.TAI,
+                    modalidade=modalidade_enum,
+                    link_ca_online=(link_ca_online.strip()[:500] if link_ca_online else None),
                     status=StatusAtendimento.AGENDADO,
                     assunto=f"TAI - {nome_disciplina} ({solicitacao.tipo_suporte})",
                     relatorio=solicitacao.descricao
@@ -659,6 +701,7 @@ class SolicitacaoService:
                 self.session.add(novo_atendimento)
                 self.session.commit()
                 self.session.refresh(novo_atendimento)
+                atendimento_criado_id = novo_atendimento.id
 
                 assoc_existente = self.session.exec(
                     select(AlunoAtendimento).where(
@@ -671,12 +714,20 @@ class SolicitacaoService:
                     self.session.add(assoc)
                     self.session.commit()
             else:
-                atendimento_existente.data_atendimento = data_atend
+                atendimento_existente.data_atendimento = data_escolhida
                 atendimento_existente.status = StatusAtendimento.AGENDADO
+                atendimento_existente.modalidade = modalidade_enum
+                if id_sala is not None:
+                    atendimento_existente.id_sala = id_sala
+                if id_horario is not None:
+                    atendimento_existente.id_horario = id_horario
+                if link_ca_online is not None:
+                    atendimento_existente.link_ca_online = link_ca_online.strip()[:500] or None
                 if id_prof_resolvido:
                     atendimento_existente.id_professor = id_prof_resolvido
                 self.session.add(atendimento_existente)
                 self.session.commit()
+                atendimento_criado_id = atendimento_existente.id
 
         disciplina = self.session.get(Disciplina, solicitacao.id_disciplina)
         disc_nome = disciplina.nome if disciplina else "Atendimento"
@@ -687,17 +738,23 @@ class SolicitacaoService:
             aluno_nome = usuario_aluno.nome if usuario_aluno else "Aluno"
             
             if status_normalizado == StatusSolicitacao.APROVADO.value:
-                # Notificar aluno que foi aprovado
+                detalhes_parts = [data_escolhida.strftime("%d/%m/%Y")]
+                if horario_inicio:
+                    detalhes_parts.append(horario_inicio.strftime("%H:%M"))
+                if sala:
+                    detalhes_parts.append(sala.strip())
                 self.notification_service.notificar_professor_aprovou_solicitacao(
                     aluno_id=solicitacao.id_aluno,
                     aluno_nome=aluno_nome,
-                    disciplina_nome=disc_nome
+                    disciplina_nome=disc_nome,
+                    atendimento_id=atendimento_criado_id,
+                    detalhes=" · ".join(detalhes_parts),
                 )
             else:
-                # Notificar aluno que foi recusado
                 self.notification_service.notificar_professor_negou_solicitacao(
                     aluno_id=solicitacao.id_aluno,
-                    disciplina_nome=disc_nome
+                    disciplina_nome=disc_nome,
+                    motivo=motivo,
                 )
             
             # Notificar mediador
@@ -707,7 +764,8 @@ class SolicitacaoService:
                 self.notification_service.notificar_usuario(
                     usuario_id=solicitacao.id_mediador,
                     titulo=titulo,
-                    mensagem=mensagem
+                    mensagem=mensagem,
+                    link_destino=f"/ca/{atendimento_criado_id}" if atendimento_criado_id else "/mediador",
                 )
                 
         except Exception as exc:
@@ -715,6 +773,7 @@ class SolicitacaoService:
 
         return {
             "id": solicitacao.id,
+            "atendimento_id": atendimento_criado_id,
             "id_aluno": solicitacao.id_aluno,
             "id_disciplina": solicitacao.id_disciplina,
             "disciplina_nome": disciplina.nome if disciplina else "",
@@ -724,13 +783,23 @@ class SolicitacaoService:
             "status": solicitacao.status.value if hasattr(solicitacao.status, "value") else str(solicitacao.status),
             "id_mediador": solicitacao.id_mediador,
             "tem_selo": bool(solicitacao.id_mediador),
-            "message": f"Solicitação #{solicitacao.id} aprovada pelo professor com sucesso!" if status_normalizado == "Aprovado" else f"Solicitação #{solicitacao.id} recusada."
+            "message": f"Solicitação #{solicitacao.id} aprovada e atendimento agendado com sucesso!" if status_normalizado == "Aprovado" else f"Solicitação #{solicitacao.id} recusada."
         }
 
-    def buscar_por_id(self, solicitacao_id: int):
+    def _verificar_acesso_solicitacao(self, solicitacao: Solicitacao, current_user) -> None:
+        if current_user is None:
+            return
+        if getattr(current_user, "role", None) in ("admin", "mediador"):
+            return
+        if solicitacao.id_aluno == getattr(current_user, "id", None):
+            return
+        raise HTTPException(status_code=403, detail="Acesso negado a esta solicitação.")
+
+    def buscar_por_id(self, solicitacao_id: int, current_user=None):
         solicitacao = self.repository.get_by_id(solicitacao_id)
         if not solicitacao:
             raise HTTPException(status_code=404, detail="Solicitacao não encontrada")
+        self._verificar_acesso_solicitacao(solicitacao, current_user)
 
         disciplina = self.session.get(Disciplina, solicitacao.id_disciplina)
         return {
@@ -744,13 +813,21 @@ class SolicitacaoService:
             "status": solicitacao.status.value if hasattr(solicitacao.status, "value") else str(solicitacao.status),
         }
 
-    def editar_solicitacao(self, solicitacao_id: int, dados):
-        import logging
-        logger = logging.getLogger(__name__)
-        
+    def editar_solicitacao(self, solicitacao_id: int, dados, current_user=None):
         solicitacao = self.repository.get_by_id(solicitacao_id)
         if not solicitacao:
             raise HTTPException(status_code=404, detail="Solicitacao não encontrada")
+        self._verificar_acesso_solicitacao(solicitacao, current_user)
+
+        status_atual = solicitacao.status.value if hasattr(solicitacao.status, "value") else str(solicitacao.status)
+        role = getattr(current_user, "role", None)
+        if role == "aluno" and status_atual != StatusSolicitacao.PENDENTE.value:
+            # Permite apenas cancelar, se for o caso; não altera dados de solicitação já avaliada
+            if getattr(dados, "status", None) != StatusSolicitacao.CANCELADO.value:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Não é possível editar uma solicitação que já foi avaliada.",
+                )
 
         try:
             if getattr(dados, "disciplina", None):
@@ -806,14 +883,24 @@ class SolicitacaoService:
                 "data_preferencial": atualizada.data_preferencial.isoformat() if atualizada.data_preferencial else None,
                 "status": atualizada.status.value if hasattr(atualizada.status, "value") else str(atualizada.status),
             }
+        except HTTPException:
+            raise
         except Exception as e:
             logger.error(f"Erro ao editar solicitação {solicitacao_id}: {str(e)}")
             raise HTTPException(status_code=400, detail=f"Erro ao atualizar solicitação: {str(e)}")
 
-    def deletar_solicitacao(self, solicitacao_id: int):
+    def deletar_solicitacao(self, solicitacao_id: int, current_user=None):
         solicitacao = self.repository.get_by_id(solicitacao_id)
         if not solicitacao:
             raise HTTPException(status_code=404, detail="Solicitacao não encontrada")
+        self._verificar_acesso_solicitacao(solicitacao, current_user)
+
+        status_atual = solicitacao.status.value if hasattr(solicitacao.status, "value") else str(solicitacao.status)
+        if getattr(current_user, "role", None) == "aluno" and status_atual != StatusSolicitacao.PENDENTE.value:
+            raise HTTPException(
+                status_code=400,
+                detail="Não é possível excluir uma solicitação que já foi avaliada.",
+            )
 
         self.repository.delete(solicitacao)
         return {"ok": True}

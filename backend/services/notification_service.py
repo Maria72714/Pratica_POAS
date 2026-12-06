@@ -26,7 +26,6 @@ class NotificationService:
             notif = Notificacao(
                 titulo=titulo,
                 mensagem=mensagem,
-                lida=False,
                 link_destino=(link_destino or None),
             )
             self.session.add(notif)
@@ -53,7 +52,6 @@ class NotificationService:
             notif = Notificacao(
                 titulo=titulo,
                 mensagem=mensagem,
-                lida=False,
                 link_destino=(link_destino or None),
             )
             self.session.add(notif)
@@ -104,22 +102,41 @@ class NotificationService:
         mensagem = f"O Mediador Pedagógico ({mediador_nome}) validou sua solicitação de TAI em {disciplina_nome}. O professor agora pode conferir."
         return self.notificar_usuario(aluno_id, titulo, mensagem, link_destino="/historico")
 
-    def notificar_mediador_negou_solicitacao(self, aluno_id: int, disciplina_nome: str) -> bool:
-        """Notifica aluno quando mediador recusa sua solicitação"""
+    def notificar_mediador_negou_solicitacao(self, aluno_id: int, disciplina_nome: str, motivo: str | None = None) -> bool:
+        """Notifica aluno quando mediador remove o selo ou recusa sua solicitação"""
         titulo = "Solicitação de Apoio Não Validada"
-        mensagem = f"Infelizmente, sua solicitação de TAI em {disciplina_nome} não foi validada pelo mediador. Você pode tentar novamente."
+        motivo_txt = (motivo or "").strip()
+        mensagem = (
+            f"Sua solicitação de TAI em {disciplina_nome} teve a validação removida pelo mediador. Motivo: {motivo_txt}"
+            if motivo_txt
+            else f"Infelizmente, sua solicitação de TAI em {disciplina_nome} não foi validada pelo mediador. Você pode revisar e tentar novamente."
+        )
         return self.notificar_usuario(aluno_id, titulo, mensagem, link_destino="/historico")
 
-    def notificar_professor_aprovou_solicitacao(self, aluno_id: int, aluno_nome: str, disciplina_nome: str) -> bool:
+    def notificar_professor_aprovou_solicitacao(
+        self,
+        aluno_id: int,
+        aluno_nome: str,
+        disciplina_nome: str,
+        atendimento_id: int | None = None,
+        detalhes: str | None = None,
+    ) -> bool:
         """Notifica aluno quando professor aprova sua solicitação (cria atendimento)"""
-        titulo = "Seu Atendimento foi Agendado"
-        mensagem = f"Seu pedido de apoio em {disciplina_nome} foi aprovado. Um atendimento será agendado em breve. Confira sua agenda."
-        return self.notificar_usuario(aluno_id, titulo, mensagem, link_destino="/agendamentos")
+        titulo = "Seu Atendimento TAI foi Agendado"
+        extra = f" ({detalhes})" if detalhes else ""
+        mensagem = f"Seu pedido de apoio em {disciplina_nome} foi aprovado e agendado{extra}. Confira os detalhes."
+        link = f"/ca/{atendimento_id}" if atendimento_id else "/agendamentos"
+        return self.notificar_usuario(aluno_id, titulo, mensagem, link_destino=link)
 
-    def notificar_professor_negou_solicitacao(self, aluno_id: int, disciplina_nome: str) -> bool:
+    def notificar_professor_negou_solicitacao(self, aluno_id: int, disciplina_nome: str, motivo: str | None = None) -> bool:
         """Notifica aluno quando professor recusa sua solicitação"""
         titulo = "Solicitação de Apoio Recusada"
-        mensagem = f"Sua solicitação de TAI em {disciplina_nome} foi recusada pelo professor."
+        motivo_txt = (motivo or "").strip()
+        mensagem = (
+            f"Sua solicitação de TAI em {disciplina_nome} foi recusada pelo professor. Motivo: {motivo_txt}"
+            if motivo_txt
+            else f"Sua solicitação de TAI em {disciplina_nome} foi recusada pelo professor."
+        )
         return self.notificar_usuario(aluno_id, titulo, mensagem, link_destino="/historico")
 
     def notificar_atendimento_criado(self, aluno_ids: list, professor_id: int | None, disciplina_nome: str, data_atendimento: str, atendimento_id: int | None = None) -> int:

@@ -362,10 +362,14 @@ class AtendimentoService:
 
         return atendimento
 
-    def deletar_atendimento(self, atendimento_id: int):
+    def deletar_atendimento(self, atendimento_id: int, current_user=None):
         atendimento = self.repository.get_by_id(atendimento_id)
         if not atendimento:
             raise HTTPException(status_code=404, detail="Atendimento não encontrado")
+
+        if current_user and getattr(current_user, "role", None) == "professor":
+            if atendimento.id_professor != getattr(current_user, "id", None):
+                raise HTTPException(status_code=403, detail="Você só pode remover os seus próprios atendimentos.")
 
         self.repository.delete(atendimento)
         return {"ok": True}
@@ -410,6 +414,16 @@ class AtendimentoService:
 
         dados_update = dados.model_dump(exclude_unset=True)
         logger.info(f"Editando atendimento {atendimento_id} com dados: {dados_update}")
+
+        role_atual = getattr(current_user, "role", None)
+        if current_user is not None:
+            campos_nao_status = {k for k in dados_update.keys() if k != "status"}
+            if campos_nao_status and role_atual not in ("admin", "mediador"):
+                if role_atual != "professor" or atendimento.id_professor != getattr(current_user, "id", None):
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Apenas o professor responsável, o mediador ou o administrador podem editar este atendimento.",
+                    )
         
         # Validar cancelamento
         if 'status' in dados_update:
@@ -427,7 +441,7 @@ class AtendimentoService:
                 status_atual = atendimento.status
                 status_valor = status_atual.value if hasattr(status_atual, "value") else str(status_atual)
                 logger.info(f"Tentando cancelar. Status atual: {status_valor}")
-                if status_valor not in (StatusAtendimento.AGENDADO.value, "Confirmado"):
+                if status_valor != StatusAtendimento.AGENDADO.value:
                     logger.error(f"Não pode cancelar. Status atual: {status_valor}")
                     raise HTTPException(
                         status_code=400,
@@ -446,7 +460,7 @@ class AtendimentoService:
                 status_atual = atendimento.status
                 status_valor = status_atual.value if hasattr(status_atual, "value") else str(status_atual)
                 logger.info(f"Tentando concluir. Status atual: {status_valor}")
-                if status_valor not in (StatusAtendimento.AGENDADO.value, "Confirmado"):
+                if status_valor != StatusAtendimento.AGENDADO.value:
                     raise HTTPException(
                         status_code=400,
                         detail=f"Não é possível concluir atendimento com status {status_valor}."

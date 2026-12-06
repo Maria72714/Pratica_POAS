@@ -78,7 +78,7 @@ class UsuarioService:
         try:
             senha_valida = self.senha_context.verify(senha, db_user.senha)
         except Exception:
-            senha_valida = db_user.senha == senha
+            senha_valida = False
 
         if not senha_valida:
             raise HTTPException(status_code=400, detail="Senha incorreta.")
@@ -107,8 +107,10 @@ class UsuarioService:
             "email": db_user.email,
             "matricula": db_user.matricula,
             "tipo_usuario": tipo_usuario,
-            "perfil_completo": True,
+            "perfil_completo": aluno.perfil_completo if aluno else True,
             "necessidades_especiais": aluno.necessidades_especiais if aluno else False,
+            "pnee_status": aluno.pnee_status if aluno else "none",
+            "tipo_necessidade": aluno.tipo_necessidade if aluno else None,
             "curso": aluno.curso_id if aluno else None,
             "id_turma": aluno.turma_id if aluno else None,
             "access_token": token,
@@ -163,7 +165,6 @@ class UsuarioService:
             notif = Notificacao(
                 titulo="Perfil de Mediador Registrado",
                 mensagem="Sua solicitação de cadastro como Mediador foi recebida com sucesso no pratiCA.",
-                lida=False,
             )
             self.session.add(notif)
             self.session.commit()
