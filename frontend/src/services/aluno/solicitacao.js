@@ -28,18 +28,30 @@ export async function selarSolicitacao(solicitacaoId, idMediador) {
   });
 }
 
-export async function removerSeloSolicitacao(solicitacaoId) {
-  return apiJson(`${PREFIX}/${solicitacaoId}/remover-selo`, { method: 'POST' });
+export async function removerSeloSolicitacao(solicitacaoId, motivo = null) {
+  return apiJson(`${PREFIX}/${solicitacaoId}/remover-selo`, {
+    method: 'POST',
+    body: JSON.stringify(motivo ? { motivo } : {}),
+  });
 }
 
-export async function decidirSolicitacao(solicitacaoId, status, idProfessor = null, idMediador = null) {
+export async function decidirSolicitacao(
+  solicitacaoId,
+  statusOuPayload,
+  idProfessor = null,
+  idMediador = null,
+) {
+  const body =
+    typeof statusOuPayload === 'object' && statusOuPayload !== null
+      ? statusOuPayload
+      : {
+          status: statusOuPayload,
+          id_professor: idProfessor,
+          id_mediador: idMediador,
+        };
   return apiJson(`${PREFIX}/${solicitacaoId}/avaliar`, {
     method: 'POST',
-    body: JSON.stringify({
-      status,
-      id_professor: idProfessor,
-      id_mediador: idMediador,
-    }),
+    body: JSON.stringify(body),
   });
 }
 

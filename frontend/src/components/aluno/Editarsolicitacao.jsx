@@ -12,16 +12,17 @@ import {
 } from "../../services/aluno/solicitacao";
 import { buscarAtendimentos } from "../../services/aluno/agendamento";
 import {
-  fetchDisciplinas,
-  fetchDisciplinasLocais,
   fetchDisciplinasSuap,
+  lerUsuarioLocal,
 } from "../../services/api";
 import CalendarioAtendimentos from "../CalendarioAtendimentos";
 import Loading from "../ui/Loading";
+import { useToast } from "../../context/ToastContext";
 import {
   isFimDeSemana,
   isFeriadoOuRecesso,
 } from "../../data/calendarioAcademico";
+import { normalizarStatusAtendimento } from "../../utils/statusAtendimento";
 
 const OPCOES_SUPORTE = [
   {
@@ -59,6 +60,7 @@ const OPCOES_SUPORTE = [
 export default function EditarSolicitacao() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const toast = useToast();
 
   const [loading, setLoading] = useState(true);
   const [salvando, setSalvando] = useState(false);
@@ -76,10 +78,8 @@ export default function EditarSolicitacao() {
 
   // Carrega disciplinas e agendamentos (CAs) do aluno
   useEffect(() => {
-    const dados =
-      localStorage.getItem("usuario") || localStorage.getItem("suap_user");
-    if (!dados) return;
-    const parsed = JSON.parse(dados);
+    const parsed = lerUsuarioLocal(null);
+    if (!parsed) return;
 
     // Disciplinas: SUAP (real) → localStorage (salvo no login)
     fetchDisciplinasSuap()
@@ -116,14 +116,7 @@ export default function EditarSolicitacao() {
               ? String(item.data_atendimento).split("T")[0]
               : "";
             if (dataIso) {
-              const statusNorm =
-                item.status === "Agendado" ||
-                item.status === "AGENDADO" ||
-                item.status === "Confirmado"
-                  ? "Confirmado"
-                  : item.status === "CONCLUIDO" || item.status === "Concluído"
-                    ? "Concluído"
-                    : "Pendente";
+              const statusNorm = normalizarStatusAtendimento(item.status);
 
               formatados.push({
                 id: `atend-${item.id}`,
@@ -154,12 +147,7 @@ export default function EditarSolicitacao() {
               item.data_preferencial || item.data || item.data_atendimento;
             if (dataSol) {
               const dataIso = String(dataSol).split("T")[0];
-              const statusNorm =
-                item.status === "Aprovado" || item.status === "APROVADA"
-                  ? "Confirmado"
-                  : item.status === "Pendente" || item.status === "PENDENTE"
-                    ? "Pendente"
-                    : item.status;
+              const statusNorm = normalizarStatusAtendimento(item.status);
 
               const jaExiste = formatados.some(
                 (f) =>
@@ -252,10 +240,13 @@ export default function EditarSolicitacao() {
         data_preferencial: form.data_preferencial || undefined,
       });
       setSucesso(true);
-      setTimeout(() => navigate("/historico"), 1500);
+      toast.success("Solicitação atualizada com sucesso!");
+      setTimeout(() => navigate("/historico"), 1000);
     } catch (error) {
       console.error(error);
-      setErro("Erro ao atualizar solicitação. Tente novamente.");
+      const msg = error?.message || "Erro ao atualizar solicitação. Tente novamente.";
+      setErro(msg);
+      toast.error(msg);
     } finally {
       setSalvando(false);
     }

@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCircleInfo } from "@fortawesome/free-solid-svg-icons";
-import { fetchDisciplinasSuap } from "../../services/api";
+import { fetchDisciplinasSuap, lerUsuarioLocal } from "../../services/api";
 import {
   cadastrarSolicitacao,
   buscarSolicitacoes,
@@ -9,13 +9,18 @@ import {
 import { buscarAtendimentos } from "../../services/aluno/agendamento";
 import CalendarioAtendimentos from "../CalendarioAtendimentos";
 import Loading from "../ui/Loading";
+import ConfirmModal from "../ui/ConfirmModal";
+import { useToast } from "../../context/ToastContext";
 import { useNavigate } from "react-router-dom";
 import {
   isFimDeSemana,
   isFeriadoOuRecesso,
 } from "../../data/calendarioAcademico";
+import { normalizarStatusAtendimento } from "../../utils/statusAtendimento";
 
 const SolicitacaoTAI = () => {
+  const navigate = useNavigate();
+  const toast = useToast();
   const [suporte, setSuporte] = useState("");
   const [disciplina, setDisciplina] = useState("");
   const [disciplinas, setDisciplinas] = useState([]);
@@ -24,15 +29,15 @@ const SolicitacaoTAI = () => {
   const [desc, setDesc] = useState("");
   const [agendamentos, setAgendamentos] = useState([]);
   const [carregandoDisciplinas, setCarregandoDisciplinas] = useState(true);
+  const [confirmModalAberto, setConfirmModalAberto] = useState(false);
+  const [enviando, setEnviando] = useState(false);
 
   useEffect(() => {
-    const dados =
-      localStorage.getItem("usuario") || localStorage.getItem("suap_user");
-    if (!dados) {
+    const parsed = lerUsuarioLocal(null);
+    if (!parsed) {
       setCarregandoDisciplinas(false);
       return;
     }
-    const parsed = JSON.parse(dados);
     setUsuario(parsed);
 
     // Disciplinas: SUAP (real) → localStorage (salvo no login)
@@ -74,14 +79,7 @@ const SolicitacaoTAI = () => {
               ? String(item.data_atendimento).split("T")[0]
               : "";
             if (dataIso) {
-              const statusNorm =
-                item.status === "Agendado" ||
-                item.status === "AGENDADO" ||
-                item.status === "Confirmado"
-                  ? "Confirmado"
-                  : item.status === "CONCLUIDO" || item.status === "Concluído"
-                    ? "Concluído"
-                    : "Pendente";
+              const statusNorm = normalizarStatusAtendimento(item.status);
 
               formatados.push({
                 id: `atend-${item.id}`,
@@ -110,26 +108,22 @@ const SolicitacaoTAI = () => {
               item.data_preferencial || item.data || item.data_atendimento;
             if (dataSol) {
               const dataIso = String(dataSol).split("T")[0];
-              const statusNorm =
-                item.status === "Aprovado" || item.status === "APROVADA"
-                  ? "Confirmado"
-                  : item.status === "Pendente" || item.status === "PENDENTE"
-                    ? "Pendente"
-                    : item.status;
+              const statusNorm = normalizarStatusAtendimento(item.status);
 
-              const jaExiste = formatados.some(
-                (f) =>
-                  f.data === dataIso &&
-                  f.disciplina
-                    .toLowerCase()
-                    .includes(
-                      (
-                        item.disciplina ||
-                        item.disciplina_nome ||
-                        ""
-                      ).toLowerCase(),
-                    ),
-              );
+              const discSol = (
+                item.disciplina ||
+                item.disciplina_nome ||
+                ""
+              )
+                .trim()
+                .toLowerCase();
+              const jaExiste =
+                Boolean(discSol) &&
+                formatados.some(
+                  (f) =>
+                    f.data === dataIso &&
+                    f.disciplina.toLowerCase().includes(discSol),
+                );
 
               if (!jaExiste) {
                 formatados.push({
@@ -158,22 +152,28 @@ const SolicitacaoTAI = () => {
     }
   }, []);
 
-  async function handleSubmit(event) {
+  function handleSubmit(event) {
     event.preventDefault();
     if (!usuario?.matricula) return;
 
     if (data && isFimDeSemana(data)) {
-      alert("Não é permitido solicitar atendimento aos sábados ou domingos.");
+      toast.warning("Não é permitido solicitar atendimento aos sábados ou domingos.");
       return;
     }
 
     if (data && isFeriadoOuRecesso(data)) {
-      alert(
+      toast.warning(
         "Não é permitido solicitar atendimento em dias de feriado ou recesso.",
       );
       return;
     }
 
+    setConfirmModalAberto(true);
+  }
+
+  async function confirmarEnvioSolicitacao() {
+    if (!usuario?.matricula) return;
+    setEnviando(true);
     try {
       await cadastrarSolicitacao({
         matricula: usuario.matricula,
@@ -182,16 +182,21 @@ const SolicitacaoTAI = () => {
         descricao: desc || undefined,
         data_preferencial: data || undefined,
       });
+      setConfirmModalAberto(false);
+      toast.success(
+        "Solicitação enviada! O mediador irá validá-la antes de liberar para o professor.",
+        "Solicitação registrada",
+      );
       navigate("/historico");
     } catch (err) {
       const mensagem =
         err.response?.data?.detail || err.message || "Erro ao solicitar CA";
-      alert(mensagem);
+      toast.error(mensagem);
       console.error("Erro ao solicitar CA:", err);
+    } finally {
+      setEnviando(false);
     }
   }
-
-  const navigate = useNavigate();
 
   const opcoesSuporte = [
     {
@@ -384,6 +389,7 @@ const SolicitacaoTAI = () => {
               </label>
               <textarea
                 rows="3"
+                value={desc}
                 placeholder="Informe detalhes para que o mediador possa se preparar adequadamente..."
                 className="w-full px-4 py-3 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 resize-none"
                 onChange={(e) => setDesc(e.target.value)}
@@ -394,13 +400,14 @@ const SolicitacaoTAI = () => {
             <div className="pt-4 flex items-center justify-end gap-3">
               <button
                 type="button"
+                onClick={() => navigate(-1)}
                 className="px-6 py-2.5 border border-gray-200 text-gray-700 text-sm font-medium rounded-lg hover:bg-gray-50 transition-colors"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
-                disabled={!suporte || !disciplina}
+                disabled={!suporte || !disciplina || enviando}
                 className="px-6 py-2.5 bg-[#8b3dff] text-white text-sm font-medium rounded-lg hover:bg-[#7a2eff] disabled:opacity-50 transition-colors shadow-sm"
               >
                 Confirmar Solicitação
@@ -409,6 +416,18 @@ const SolicitacaoTAI = () => {
           </form>
         </div>
       </div>
+
+      <ConfirmModal
+        open={confirmModalAberto}
+        title="Confirmar solicitação de atendimento TAI?"
+        description={`Disciplina: ${disciplina} • Suporte: ${opcoesSuporte.find((o) => o.id === suporte)?.title || suporte}${data ? ` • Data preferencial: ${data.split("-").reverse().join("/")}` : ""}. Após o envio, o mediador validará sua solicitação antes do agendamento pelo professor.`}
+        confirmLabel="Enviar solicitação"
+        cancelLabel="Revisar"
+        variant="violet"
+        loading={enviando}
+        onConfirm={confirmarEnvioSolicitacao}
+        onClose={() => setConfirmModalAberto(false)}
+      />
     </div>
   );
 };

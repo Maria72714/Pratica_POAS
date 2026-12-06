@@ -1,18 +1,20 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
+  faArrowUpRightFromSquare,
   faCalendarDays,
+  faCircleInfo,
   faClock,
   faCommentDots,
   faFileLines,
   faLocationDot,
   faPlus,
+  faTriangleExclamation,
 } from "@fortawesome/free-solid-svg-icons";
 import { Link } from "react-router-dom";
 import { buscarAtendimentos } from "../../services/aluno/agendamento";
 import { buscarSolicitacoes } from "../../services/aluno/solicitacao";
 import CardEstatisticas from "../CardEstatisticas";
-import CardAgendamento from "../CardAgendamento";
 import ChatAtendimento from "../ChatAtendimento";
 import PageShell from "../ui/PageShell";
 import PageHeader from "../ui/PageHeader";
@@ -33,29 +35,41 @@ function formatarHorario(inicio, termino) {
   return corta(inicio || termino) || null;
 }
 
+const lerUsuarioLocal = () => {
+  try {
+    return JSON.parse(
+      localStorage.getItem("usuario") ||
+        localStorage.getItem("suap_user") ||
+        "{}",
+    );
+  } catch {
+    return {};
+  }
+};
+
 const Dashboard = () => {
+  const [usuario, setUsuario] = useState(lerUsuarioLocal);
   const [atendimentos, setAtendimentos] = useState([]);
   const [solicitacoes, setSolicitacoes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [chatAtendimentoId, setChatAtendimentoId] = useState(null);
   const [chatTitulo, setChatTitulo] = useState("Chat do Atendimento");
 
-  const usuario = (() => {
-    try {
-      return JSON.parse(
-        localStorage.getItem("usuario") ||
-          localStorage.getItem("suap_user") ||
-          "{}",
-      );
-    } catch {
-      return {};
-    }
-  })();
+  useEffect(() => {
+    const onAtualizado = (e) => {
+      setUsuario(e?.detail || lerUsuarioLocal());
+    };
+    window.addEventListener("pratica:usuario-atualizado", onAtualizado);
+    return () => {
+      window.removeEventListener("pratica:usuario-atualizado", onAtualizado);
+    };
+  }, []);
 
   const nomeCompleto = usuario?.nome || "Aluno";
   const primeiroNome = nomeCompleto.split(" ")[0];
   const matricula = usuario?.matricula;
   const pneeAprovado = !!usuario?.necessidades_especiais;
+  const pneeStatus = usuario?.pnee_status || (pneeAprovado ? "approved" : "none");
 
   useEffect(() => {
     if (!matricula) {
@@ -134,15 +148,54 @@ const Dashboard = () => {
       />
 
       <div className="space-y-6">
+        {/* Aviso de status PNEE quando pendente ou recusado */}
+        {!pneeAprovado && pneeStatus === "pending" && (
+          <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-start gap-3 text-amber-900">
+            <FontAwesomeIcon
+              icon={faCircleInfo}
+              className="w-5 h-5 text-amber-600 shrink-0 mt-0.5"
+            />
+            <div className="text-xs sm:text-sm">
+              <p className="font-bold">Validação PNEE em análise</p>
+              <p className="text-amber-800 mt-0.5 leading-relaxed">
+                Seu laudo está sendo avaliado pelo Mediador ou Administrador. Enquanto aguarda, você acessa a plataforma como aluno regular. Assim que aprovado, a opção <strong>Solicitar Atendimento</strong> será liberada automaticamente no menu lateral.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {!pneeAprovado && pneeStatus === "rejected" && (
+          <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-start justify-between gap-3 text-red-900">
+            <div className="flex items-start gap-3 text-xs sm:text-sm">
+              <FontAwesomeIcon
+                icon={faTriangleExclamation}
+                className="w-5 h-5 text-red-600 shrink-0 mt-0.5"
+              />
+              <div>
+                <p className="font-bold">Validação PNEE não aprovada</p>
+                <p className="text-red-800 mt-0.5 leading-relaxed">
+                  Seu pedido de cadastro PNEE não foi aprovado. Você pode revisar ou enviar um novo laudo no seu perfil.
+                </p>
+              </div>
+            </div>
+            <Link
+              to="/perfil"
+              className="shrink-0 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition-colors"
+            >
+              Ir para Perfil
+            </Link>
+          </div>
+        )}
+
         {/* Cards de Estatísticas padrão do site */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           {stats.map((stat, index) => (
-            <CardEstatisticas key={index} stat={stat} index={index} />
+            <CardEstatisticas key={index} stat={stat} index={index} role="aluno" />
           ))}
         </div>
 
         {/* Ações Rápidas Padronizadas */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className={`grid grid-cols-1 ${pneeAprovado ? "sm:grid-cols-3" : "sm:grid-cols-2"} gap-3`}>
           {pneeAprovado && (
             <Link
               to="/solicitar-atendimento"
@@ -163,7 +216,7 @@ const Dashboard = () => {
           )}
 
           <Link
-            to="/Agendamentos"
+            to="/agendamentos"
             className="flex items-center gap-3 bg-white border border-gray-200 hover:border-emerald-500 rounded-lg sm:rounded-xl p-4 shadow-sm hover:shadow-xs transition-all group"
           >
             <div className="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center group-hover:bg-emerald-600 group-hover:text-white transition-colors">
@@ -200,7 +253,7 @@ const Dashboard = () => {
                 Próximos Atendimentos
               </h2>
               <Link
-                to="/Agendamentos"
+                to="/agendamentos"
                 className="text-xs text-emerald-700 hover:text-emerald-800 font-medium"
               >
                 Ver todos
@@ -276,23 +329,36 @@ const Dashboard = () => {
                         </span>
 
                         {agendamento.id && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleAbrirChat(
-                                agendamento.id,
-                                agendamento.assunto || agendamento.disciplina,
-                              )
-                            }
-                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 py-1 rounded transition-colors"
-                            title="Abrir chat do atendimento"
-                          >
-                            <FontAwesomeIcon
-                              icon={faCommentDots}
-                              className="w-3 h-3 text-emerald-600"
-                            />
-                            Chat
-                          </button>
+                          <div className="flex items-center gap-1.5">
+                            <Link
+                              to={`/ca/${agendamento.id}`}
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 px-2 py-1 rounded transition-colors"
+                              title="Ver detalhes do CA"
+                            >
+                              <FontAwesomeIcon
+                                icon={faArrowUpRightFromSquare}
+                                className="w-2.5 h-2.5"
+                              />
+                              Ver CA
+                            </Link>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleAbrirChat(
+                                  agendamento.id,
+                                  agendamento.assunto || agendamento.disciplina,
+                                )
+                              }
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 py-1 rounded transition-colors"
+                              title="Abrir chat do atendimento"
+                            >
+                              <FontAwesomeIcon
+                                icon={faCommentDots}
+                                className="w-3 h-3 text-emerald-600"
+                              />
+                              Chat
+                            </button>
+                          </div>
                         )}
                       </div>
                     </div>

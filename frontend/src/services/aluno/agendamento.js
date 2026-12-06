@@ -21,6 +21,12 @@ export async function editarAtendimento(atendimentoId, dadosAtualizados) {
   });
 }
 
+export async function cancelarAtendimento(atendimentoId) {
+  return apiJson(`${PREFIX}/${atendimentoId}/cancelar`, {
+    method: 'POST',
+  });
+}
+
 export async function cadastrarAtendimento(dados) {
   return apiJson(PREFIX, {
     method: 'POST',

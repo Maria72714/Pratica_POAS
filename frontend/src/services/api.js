@@ -14,6 +14,27 @@ function mesclarPerfilUsuario(existing, data) {
 function salvarUsuarioLocal(usuario) {
   localStorage.setItem('usuario', JSON.stringify(usuario));
   localStorage.setItem('suap_user', JSON.stringify(usuario));
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('pratica:usuario-atualizado', { detail: usuario }));
+  }
+}
+
+// Converte um JSON armazenado sem nunca lançar exceção: se o conteúdo estiver
+// corrompido, devolve o fallback em vez de quebrar a renderização da página.
+export function parseJsonSeguro(valor, fallback = null) {
+  if (!valor) return fallback;
+  try {
+    return JSON.parse(valor);
+  } catch {
+    return fallback;
+  }
+}
+
+// Lê o usuário salvo no navegador de forma tolerante a dados inválidos.
+export function lerUsuarioLocal(fallback = null) {
+  const raw =
+    localStorage.getItem('usuario') || localStorage.getItem('suap_user');
+  return parseJsonSeguro(raw, fallback);
 }
 
 export async function logoutUsuario() {
@@ -71,7 +92,7 @@ function salvarDisciplinasLocal(disciplinas) {
     const usuario = JSON.parse(raw);
     usuario.disciplinas = disciplinas;
     salvarUsuarioLocal(usuario);
-  } catch (_) { /* ignorar erro de parse */ }
+  } catch { /* ignorar erro de parse */ }
 }
 
 export async function fetchDisciplinasSuap() {
@@ -88,12 +109,12 @@ export async function fetchDisciplinasSuap() {
       salvarDisciplinasLocal(lista);
       return lista;
     }
-  } catch (_) { /* sem token SUAP válido: usa o cache local */ }
+  } catch { /* sem token SUAP válido: usa o cache local */ }
 
   try {
     const raw = localStorage.getItem('usuario') || localStorage.getItem('suap_user');
     if (raw) return normalizarDisciplinas(JSON.parse(raw)?.disciplinas);
-  } catch (_) { /* ignorar erro de parse */ }
+  } catch { /* ignorar erro de parse */ }
 
   return [];
 }
@@ -120,7 +141,7 @@ export async function completarPerfil(matricula, formData) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.detail || 'Erro ao salvar perfil');
-  const existing = JSON.parse(localStorage.getItem('usuario') || localStorage.getItem('suap_user') || '{}');
+  const existing = lerUsuarioLocal({});
   const merged = mesclarPerfilUsuario(existing, data);
   salvarUsuarioLocal(merged);
   return merged;
@@ -133,7 +154,7 @@ export async function atualizarPnee(matricula, formData) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.detail || 'Erro ao atualizar status PNEE');
-  const existing = JSON.parse(localStorage.getItem('usuario') || localStorage.getItem('suap_user') || '{}');
+  const existing = lerUsuarioLocal({});
   const merged = mesclarPerfilUsuario(existing, data);
   salvarUsuarioLocal(merged);
   return merged;
@@ -172,11 +193,35 @@ export async function fetchLaudosPnee() {
   return apiJson('/alunos/laudos');
 }
 
-export async function avaliarLaudoPnee(alunoId, aprovado) {
+export async function abrirLaudo(url) {
+  // O laudo é servido por rota autenticada, então baixamos o arquivo com o
+  // token e o abrimos a partir de um blob local (links diretos não enviam o
+  // cabeçalho de autorização).
+  const response = await apiFetch(url);
+  if (!response.ok) {
+    throw new Error('Não foi possível abrir o laudo anexado.');
+  }
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  window.open(objectUrl, '_blank', 'noopener');
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
+}
+
+export async function avaliarLaudoPnee(alunoId, aprovado, motivo = null) {
+  const payload = { aprovado };
+  if (motivo) payload.motivo = motivo;
   return apiJson(`/alunos/${alunoId}/avaliar-laudo`, {
     method: 'PATCH',
-    body: JSON.stringify({ aprovado }),
+    body: JSON.stringify(payload),
   });
+}
+
+export async function buscarSalasDisponiveis() {
+  try {
+    return await apiJson('/atendimentos/salas');
+  } catch {
+    return [];
+  }
 }
 
 export { salvarUsuarioLocal, setAccessToken, API_BASE };
