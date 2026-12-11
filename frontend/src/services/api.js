@@ -38,13 +38,21 @@ export function lerUsuarioLocal(fallback = null) {
 }
 
 export async function logoutUsuario() {
-  const logoutRequest = apiFetch('/logout', { method: 'POST' }).catch(() => {});
-
   localStorage.removeItem('usuario');
   localStorage.removeItem('suap_user');
   clearAccessToken();
 
-  await logoutRequest;
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('pratica:usuario-atualizado', { detail: null }));
+  }
+
+  try {
+    // O logout local já foi concluído. A chamada remota é best-effort e não
+    // deve atrasar ou bloquear a navegação para a tela de login.
+    fetch(`${API_BASE}/logout`, { method: 'POST' }).catch(() => {});
+  } catch {
+    // O logout local já foi concluído; falha de rede não impede o login novo.
+  }
 }
 
 export async function loginLocal(matricula, senha) {

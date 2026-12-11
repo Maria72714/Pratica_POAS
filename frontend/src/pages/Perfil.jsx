@@ -41,15 +41,20 @@ const Perfil = () => {
     return () => window.removeEventListener("pratica:usuario-atualizado", ler);
   }, []);
 
-  const handleSair = () => {
-    logout();
+  const handleSair = async () => {
+    await logout();
     navigate("/login", { replace: true });
   };
 
   const handleSalvarPnee = async () => {
     if (!usuario?.matricula) return;
-    if (pneeForm.necessidades_especiais && !pneeForm.laudo && !usuario?.laudo_path) {
-      const msg = "Anexe um laudo médico ou comprovante para enviar para validação.";
+    if (
+      pneeForm.necessidades_especiais &&
+      !pneeForm.laudo &&
+      !usuario?.laudo_path
+    ) {
+      const msg =
+        "Anexe um laudo médico ou comprovante para enviar para validação.";
       setPneeMsg({ ok: false, texto: msg });
       toast.warning(msg);
       return;
@@ -83,17 +88,21 @@ const Perfil = () => {
     }
   };
 
-  const isMediador = usuario?.tipo === "mediador" || usuario?.tipo_usuario === "mediador";
+  const isMediador =
+    usuario?.tipo === "mediador" || usuario?.tipo_usuario === "mediador";
   const isProfessor =
     usuario?.tipo === "professor" ||
     usuario?.tipo_usuario === "professor" ||
     usuario?.tipo_vinculo === "professor";
-  const isAdmin = usuario?.tipo === "admin" || usuario?.tipo_usuario === "admin";
+  const isAdmin =
+    usuario?.tipo === "admin" || usuario?.tipo_usuario === "admin";
   const isAluno =
     !isMediador &&
     !isProfessor &&
     !isAdmin &&
-    (usuario?.is_aluno || usuario?.tipo_vinculo === "Aluno" || usuario?.tipo_usuario === "aluno");
+    (usuario?.is_aluno ||
+      usuario?.tipo_vinculo === "Aluno" ||
+      usuario?.tipo_usuario === "aluno");
   const pneeAtivo = !!usuario?.necessidades_especiais;
   const pneeStatus = usuario?.pnee_status || (pneeAtivo ? "approved" : "none");
   const urlFoto = usuario?.foto
@@ -132,7 +141,8 @@ const Perfil = () => {
       }
     : isMediador
       ? {
-          banner: "bg-gradient-to-r from-violet-900 via-violet-800 to-purple-700",
+          banner:
+            "bg-gradient-to-r from-violet-900 via-violet-800 to-purple-700",
           avatar: "bg-violet-700",
           badge: "bg-violet-50 text-violet-700 border-violet-200",
           alert: "bg-violet-50/70 border-violet-200 text-violet-800",
@@ -149,7 +159,8 @@ const Perfil = () => {
             icon: "bg-blue-100 text-blue-700",
           }
         : {
-            banner: "bg-gradient-to-r from-emerald-800 via-emerald-700 to-teal-700",
+            banner:
+              "bg-gradient-to-r from-emerald-800 via-emerald-700 to-teal-700",
             avatar: "bg-emerald-700",
             badge: "bg-emerald-50 text-emerald-700 border-emerald-200",
             alert: "bg-emerald-50/70 border-emerald-200 text-emerald-700",
@@ -342,7 +353,8 @@ const Perfil = () => {
                       className="w-full text-xs text-gray-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-emerald-700 file:text-white file:text-xs file:font-semibold hover:file:bg-emerald-800"
                     />
                     <p className="text-[11px] text-gray-400">
-                      Laudo em PDF, PNG ou JPG (obrigatório para validação pelo Mediador/Administrador).
+                      Laudo em PDF, PNG ou JPG (obrigatório para validação pelo
+                      Mediador/Administrador).
                     </p>
                   </div>
                 )}

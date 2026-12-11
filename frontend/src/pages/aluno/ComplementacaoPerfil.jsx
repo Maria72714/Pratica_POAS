@@ -4,6 +4,7 @@ import { faCheck, faUpload } from "@fortawesome/free-solid-svg-icons";
 import { useNavigate } from "react-router-dom";
 import { completarPerfil, lerUsuarioLocal } from "../../services/api";
 import { useToast } from "../../context/ToastContext";
+import { useAuth } from "../../context/AuthContext";
 
 const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@escolar\.ifrn\.edu\.br$/;
 
@@ -30,6 +31,7 @@ function anoIngressoDaMatricula(matricula) {
 export default function ComplementacaoPerfil() {
   const navigate = useNavigate();
   const toast = useToast();
+  const { logout } = useAuth();
 
   const [usuario, setUsuario] = useState(null);
   const [email, setEmail] = useState("");
@@ -112,7 +114,9 @@ export default function ComplementacaoPerfil() {
       return;
     }
     if (isTai && !laudo) {
-      setErro("Anexe o laudo médico ou comprovante para solicitar validação PNEE.");
+      setErro(
+        "Anexe o laudo médico ou comprovante para solicitar validação PNEE.",
+      );
       return;
     }
 
@@ -144,10 +148,7 @@ export default function ComplementacaoPerfil() {
         err.message?.includes("não encontrado") ||
         err.message?.includes("not found")
       ) {
-        localStorage.removeItem("usuario");
-        localStorage.removeItem("suap_user");
-        localStorage.removeItem("suap_access_token");
-        localStorage.removeItem("suap_token_expiry");
+        await logout();
         navigate("/login", { replace: true });
         return;
       }
@@ -240,7 +241,9 @@ export default function ComplementacaoPerfil() {
                     onClick={() => setMostrarTodosTurnos((v) => !v)}
                     className="text-xs text-emerald-700 hover:underline font-medium"
                   >
-                    {mostrarTodosTurnos ? "Ver apenas turno sugerido" : "Ver todos os turnos"}
+                    {mostrarTodosTurnos
+                      ? "Ver apenas turno sugerido"
+                      : "Ver todos os turnos"}
                   </button>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -292,10 +295,11 @@ export default function ComplementacaoPerfil() {
                 </span>
                 <p className="text-xs text-emerald-700 mt-1 leading-relaxed">
                   Marque esta opção se você possui necessidade educacional
-                  específica e necessita de atendimento TAI. Sua solicitação e laudo
-                  serão analisados pelo Mediador ou Administrador. Enquanto aguarda,
-                  você acessa a plataforma como aluno regular; após a aprovação, a
-                  opção de solicitar atendimentos TAI será liberada no seu menu.
+                  específica e necessita de atendimento TAI. Sua solicitação e
+                  laudo serão analisados pelo Mediador ou Administrador.
+                  Enquanto aguarda, você acessa a plataforma como aluno regular;
+                  após a aprovação, a opção de solicitar atendimentos TAI será
+                  liberada no seu menu.
                 </p>
               </div>
             </label>

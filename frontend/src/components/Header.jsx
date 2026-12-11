@@ -95,8 +95,8 @@ const Header = ({ usuario, role = "aluno" }) => {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  function handleLogout() {
-    logout();
+  async function handleLogout() {
+    await logout();
     navigate("/login", { replace: true });
   }
 
@@ -169,7 +169,9 @@ const Header = ({ usuario, role = "aluno" }) => {
 
         {/* Identificação discreta da plataforma - Oculta em mobile */}
         <div className="hidden sm:flex items-center gap-2 text-xs text-gray-500">
-          <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-medium ${theme.headerBadge}`}>
+          <span
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-medium ${theme.headerBadge}`}
+          >
             pratiCA • {theme.label}
           </span>
         </div>
@@ -192,7 +194,9 @@ const Header = ({ usuario, role = "aluno" }) => {
                 className="w-4 h-4 sm:w-5 sm:h-5"
               />
               {naoLidas > 0 && (
-                <span className={`absolute top-0 right-0 min-w-4 h-4 rounded-full text-[8px] sm:text-[10px] font-bold text-white flex items-center justify-center px-0.5 sm:px-1 ${theme.accent === 'blue' ? 'bg-blue-600' : theme.accent === 'violet' ? 'bg-violet-600' : theme.accent === 'slate' ? 'bg-slate-700' : 'bg-emerald-600'}`}>
+                <span
+                  className={`absolute top-0 right-0 min-w-4 h-4 rounded-full text-[8px] sm:text-[10px] font-bold text-white flex items-center justify-center px-0.5 sm:px-1 ${theme.accent === "blue" ? "bg-blue-600" : theme.accent === "violet" ? "bg-violet-600" : theme.accent === "slate" ? "bg-slate-700" : "bg-emerald-600"}`}
+                >
                   {naoLidas}
                 </span>
               )}
@@ -207,7 +211,7 @@ const Header = ({ usuario, role = "aluno" }) => {
                   {naoLidas > 0 && (
                     <button
                       onClick={handleMarcarTodasComoLidas}
-                      className={`text-xs font-medium whitespace-nowrap ${theme.accent === 'blue' ? 'text-blue-600 hover:text-blue-700' : theme.accent === 'violet' ? 'text-violet-600 hover:text-violet-700' : theme.accent === 'slate' ? 'text-slate-600 hover:text-slate-800' : 'text-emerald-600 hover:text-emerald-700'}`}
+                      className={`text-xs font-medium whitespace-nowrap ${theme.accent === "blue" ? "text-blue-600 hover:text-blue-700" : theme.accent === "violet" ? "text-violet-600 hover:text-violet-700" : theme.accent === "slate" ? "text-slate-600 hover:text-slate-800" : "text-emerald-600 hover:text-emerald-700"}`}
                     >
                       Marcar tudo
                     </button>
@@ -224,7 +228,7 @@ const Header = ({ usuario, role = "aluno" }) => {
                       <div
                         key={notif.id}
                         onClick={() => handleNotificacaoClick(notif)}
-                        className={`p-2 sm:p-4 border-b border-gray-50 flex gap-2 sm:gap-3 cursor-pointer transition-colors hover:bg-gray-50 ${!notif.lida ? (theme.accent === 'blue' ? 'bg-blue-50/40' : theme.accent === 'violet' ? 'bg-violet-50/40' : theme.accent === 'slate' ? 'bg-slate-100/70' : 'bg-emerald-50/30') : ''}`}
+                        className={`p-2 sm:p-4 border-b border-gray-50 flex gap-2 sm:gap-3 cursor-pointer transition-colors hover:bg-gray-50 ${!notif.lida ? (theme.accent === "blue" ? "bg-blue-50/40" : theme.accent === "violet" ? "bg-violet-50/40" : theme.accent === "slate" ? "bg-slate-100/70" : "bg-emerald-50/30") : ""}`}
                         title={
                           notif.link_destino
                             ? "Clique para abrir a página relacionada"
@@ -260,7 +264,9 @@ const Header = ({ usuario, role = "aluno" }) => {
                             {notif.mensagem}
                           </p>
                           {notif.link_destino && (
-                            <span className={`inline-flex items-center gap-1 text-[10px] font-semibold mt-1 ${theme.accent === 'blue' ? 'text-blue-600' : theme.accent === 'violet' ? 'text-violet-600' : theme.accent === 'slate' ? 'text-slate-700' : 'text-emerald-600'}`}>
+                            <span
+                              className={`inline-flex items-center gap-1 text-[10px] font-semibold mt-1 ${theme.accent === "blue" ? "text-blue-600" : theme.accent === "violet" ? "text-violet-600" : theme.accent === "slate" ? "text-slate-700" : "text-emerald-600"}`}
+                            >
                               <FontAwesomeIcon
                                 icon={faArrowUpRightFromSquare}
                                 className="w-2.5 h-2.5"
