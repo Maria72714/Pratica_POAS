@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { lerUsuarioLocal } from "../services/api";
 import { resolveRoleFromUser } from "../theme/roles";
@@ -29,6 +29,7 @@ export default function NotFound() {
   const [foto, setFoto] = useState(null);
   const [enviando, setEnviando] = useState(false);
   const [mensagem, setMensagem] = useState("");
+  const formularioRef = useRef(null);
 
   useEffect(() => {
     fetch("/api/pets/")
@@ -108,6 +109,19 @@ export default function NotFound() {
         aluno: "/",
       }[role] || "/"
     : "/login";
+
+  useEffect(() => {
+    if (!mostrarFormulario) return;
+
+    const frame = window.requestAnimationFrame(() => {
+      formularioRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    });
+
+    return () => window.cancelAnimationFrame(frame);
+  }, [mostrarFormulario]);
 
   return (
     <main className="relative min-h-screen overflow-hidden px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
@@ -218,7 +232,10 @@ export default function NotFound() {
         </section>
 
         {mostrarFormulario && (
-          <section className="mt-5 rounded-[24px] border border-white/80 bg-white/95 p-5 shadow-xl backdrop-blur-sm sm:p-8">
+          <section
+            ref={formularioRef}
+            className="mt-5 scroll-mt-5 rounded-[24px] border border-white/80 bg-white/95 p-5 shadow-xl backdrop-blur-sm sm:p-8"
+          >
             <div className="mb-5">
               <h2 className="text-xl font-bold text-slate-900">
                 Enviar um animal da campanha
