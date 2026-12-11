@@ -1,5 +1,11 @@
 import React from "react";
-import { BrowserRouter, Routes, Route, useNavigate } from "react-router-dom";
+import {
+  BrowserRouter,
+  Routes,
+  Route,
+  useNavigate,
+  Navigate,
+} from "react-router-dom";
 import Sidebar from "./components/Sidebar";
 import Header from "./components/Header";
 import Dashboard from "./components/aluno/Dashboard";
@@ -31,7 +37,11 @@ import { AuthProvider } from "./context/AuthContext";
 import { ToastProvider } from "./context/ToastContext";
 import { resolveRoleFromUser, getRoleTheme } from "./theme/roles";
 import { SidebarProvider } from "./context/SidebarContext";
-import { fetchPerfilAluno, salvarUsuarioLocal, lerUsuarioLocal } from "./services/api";
+import {
+  fetchPerfilAluno,
+  salvarUsuarioLocal,
+  lerUsuarioLocal,
+} from "./services/api";
 import {
   faHouse,
   faClipboardList,
@@ -43,6 +53,21 @@ import {
   faChartColumn,
   faChalkboardUser,
 } from "@fortawesome/free-solid-svg-icons";
+
+function RoleGuard({ children, allowedRoles }) {
+  const usuario = lerUsuarioLocal(null);
+
+  if (!usuario) {
+    return <Navigate to="/login" replace />;
+  }
+
+  const role = resolveRoleFromUser(usuario);
+  if (!allowedRoles.includes(role)) {
+    return <NotFound />;
+  }
+
+  return children;
+}
 
 function AppLayout({
   children,
@@ -70,39 +95,6 @@ function AppLayout({
     }
 
     const path = window.location.pathname;
-    // Rotas liberadas para todos os perfis autenticados (ex.: página do CA).
-    const rotaLivre = path.startsWith("/ca") || path === "/perfil";
-
-    if (isAdminUser && !path.startsWith("/admin") && !rotaLivre) {
-      navigate("/admin");
-      return;
-    }
-
-    if (isMediadorUser && !path.startsWith("/mediador") && !rotaLivre) {
-      navigate("/mediador");
-      return;
-    }
-
-    if (
-      isProfessorUser &&
-      !isAdminUser &&
-      !path.startsWith("/professor") &&
-      !rotaLivre
-    ) {
-      navigate("/professor");
-      return;
-    }
-
-    // Aluno não deve acessar áreas restritas a outros perfis.
-    if (
-      isAlunoUser &&
-      (path.startsWith("/professor") ||
-        path.startsWith("/admin") ||
-        path.startsWith("/mediador"))
-    ) {
-      navigate("/");
-      return;
-    }
 
     // Aluno com perfil incompleto precisa concluir a complementação de perfil
     // (é lá que ele declara o PNEE) antes de usar o restante da plataforma.
@@ -139,7 +131,10 @@ function AppLayout({
     };
     window.addEventListener("pratica:usuario-atualizado", onUsuarioAtualizado);
     return () => {
-      window.removeEventListener("pratica:usuario-atualizado", onUsuarioAtualizado);
+      window.removeEventListener(
+        "pratica:usuario-atualizado",
+        onUsuarioAtualizado,
+      );
     };
   }, []);
 
@@ -163,7 +158,8 @@ function AppLayout({
             }
           })();
           const mudou =
-            dadosAtuais.necessidades_especiais !== perfil.necessidades_especiais ||
+            dadosAtuais.necessidades_especiais !==
+              perfil.necessidades_especiais ||
             dadosAtuais.pnee_status !== perfil.pnee_status ||
             dadosAtuais.tipo_necessidade !== perfil.tipo_necessidade ||
             dadosAtuais.perfil_completo !== perfil.perfil_completo ||
@@ -306,7 +302,9 @@ function AppLayout({
         <Sidebar itensMenu={menuAtivo} role={role} />
         <div className="flex-1 flex flex-col overflow-hidden lg:ml-0">
           <Header usuario={usuarioInfo} role={role} />
-          <main className="flex-1 min-h-0 overflow-y-auto bg-transparent">{children}</main>
+          <main className="flex-1 min-h-0 overflow-y-auto bg-transparent">
+            {children}
+          </main>
         </div>
       </SidebarProvider>
     </div>
@@ -319,178 +317,213 @@ function App() {
       <AuthProvider>
         <BrowserRouter>
           <Routes>
-          {/* ── OAuth2 SUAP ──────────────────────────────────────────────── */}
-          <Route path="/login" element={<Login />} />
-          <Route path="/callback" element={<Callback />} />
-          <Route path="/dashboard" element={<DashboardAuth />} />
-          <Route path="/solicitar-mediador" element={<SolicitacaoMediador />} />
+            {/* ── OAuth2 SUAP ──────────────────────────────────────────────── */}
+            <Route path="/login" element={<Login />} />
+            <Route path="/callback" element={<Callback />} />
+            <Route path="/dashboard" element={<DashboardAuth />} />
+            <Route
+              path="/solicitar-mediador"
+              element={<SolicitacaoMediador />}
+            />
 
-          {/* ── Rotas do Aluno ───────────────────────────────────────────── */}
-          <Route
-            path="/"
-            element={
-              <AppLayout>
-                <Dashboard />
-              </AppLayout>
-            }
-          />
-          <Route
-            path="/solicitar-atendimento"
-            element={
-              <AppLayout requerTai={true}>
-                <SolicitacaoAtendimento />
-              </AppLayout>
-            }
-          />
-          <Route
-            path="/historico"
-            element={
-              <AppLayout>
-                <Historico />
-              </AppLayout>
-            }
-          />
-          <Route
-            path="/agendamentos"
-            element={
-              <AppLayout>
-                <Agendamentos />
-              </AppLayout>
-            }
-          />
-          <Route
-            path="/aluno/completar-perfil"
-            element={
-              <AppLayout>
-                <ComplementacaoPerfil />
-              </AppLayout>
-            }
-          />
-          <Route
-            path="/perfil"
-            element={
-              <AppLayout>
-                <Perfil />
-              </AppLayout>
-            }
-          />
-          <Route
-            path="/solicitacoes/editar/:id"
-            element={
-              <AppLayout>
-                <EditarSolicitacao />
-              </AppLayout>
-            }
-          />
+            {/* ── Rotas do Aluno ───────────────────────────────────────────── */}
+            <Route
+              path="/"
+              element={
+                <RoleGuard allowedRoles={["aluno"]}>
+                  <AppLayout>
+                    <Dashboard />
+                  </AppLayout>
+                </RoleGuard>
+              }
+            />
+            <Route
+              path="/solicitar-atendimento"
+              element={
+                <RoleGuard allowedRoles={["aluno"]}>
+                  <AppLayout requerTai={true}>
+                    <SolicitacaoAtendimento />
+                  </AppLayout>
+                </RoleGuard>
+              }
+            />
+            <Route
+              path="/historico"
+              element={
+                <RoleGuard allowedRoles={["aluno"]}>
+                  <AppLayout>
+                    <Historico />
+                  </AppLayout>
+                </RoleGuard>
+              }
+            />
+            <Route
+              path="/agendamentos"
+              element={
+                <RoleGuard allowedRoles={["aluno"]}>
+                  <AppLayout>
+                    <Agendamentos />
+                  </AppLayout>
+                </RoleGuard>
+              }
+            />
+            <Route
+              path="/aluno/completar-perfil"
+              element={
+                <RoleGuard allowedRoles={["aluno"]}>
+                  <AppLayout>
+                    <ComplementacaoPerfil />
+                  </AppLayout>
+                </RoleGuard>
+              }
+            />
+            <Route
+              path="/perfil"
+              element={
+                <AppLayout>
+                  <Perfil />
+                </AppLayout>
+              }
+            />
+            <Route
+              path="/solicitacoes/editar/:id"
+              element={
+                <RoleGuard allowedRoles={["aluno"]}>
+                  <AppLayout>
+                    <EditarSolicitacao />
+                  </AppLayout>
+                </RoleGuard>
+              }
+            />
 
-          {/* ── Página do CA (acessível a todos os perfis) ──────────────── */}
-          <Route
-            path="/ca"
-            element={
-              <AppLayout>
-                <MuralCA />
-              </AppLayout>
-            }
-          />
-          <Route
-            path="/ca/:id"
-            element={
-              <AppLayout>
-                <DetalhesCA />
-              </AppLayout>
-            }
-          />
+            {/* ── Página do CA (acessível a todos os perfis) ──────────────── */}
+            <Route
+              path="/ca"
+              element={
+                <AppLayout>
+                  <MuralCA />
+                </AppLayout>
+              }
+            />
+            <Route
+              path="/ca/:id"
+              element={
+                <AppLayout>
+                  <DetalhesCA />
+                </AppLayout>
+              }
+            />
 
-          {/* ── Admin ──────────────────────────────────────────────────── */}
-          <Route
-            path="/admin"
-            element={
-              <AppLayout isAdmin={true}>
-                <AdminDashboard />
-              </AppLayout>
-            }
-          />
-          <Route
-            path="/admin/atendimentos"
-            element={
-              <AppLayout isAdmin={true}>
-                <AdminAtendimentos />
-              </AppLayout>
-            }
-          />
+            {/* ── Admin ──────────────────────────────────────────────────── */}
+            <Route
+              path="/admin"
+              element={
+                <RoleGuard allowedRoles={["admin"]}>
+                  <AppLayout isAdmin={true}>
+                    <AdminDashboard />
+                  </AppLayout>
+                </RoleGuard>
+              }
+            />
+            <Route
+              path="/admin/atendimentos"
+              element={
+                <RoleGuard allowedRoles={["admin"]}>
+                  <AppLayout isAdmin={true}>
+                    <AdminAtendimentos />
+                  </AppLayout>
+                </RoleGuard>
+              }
+            />
 
-          {/* ── Rotas do Mediador ───────────────────────────────────────── */}
-          <Route
-            path="/mediador"
-            element={
-              <AppLayout isMediador={true}>
-                <DashboardMediador abaPadrao="laudos" />
-              </AppLayout>
-            }
-          />
-          <Route
-            path="/mediador/solicitacoes"
-            element={
-              <AppLayout isMediador={true}>
-                <DashboardMediador abaPadrao="solicitacoes" />
-              </AppLayout>
-            }
-          />
+            {/* ── Rotas do Mediador ───────────────────────────────────────── */}
+            <Route
+              path="/mediador"
+              element={
+                <RoleGuard allowedRoles={["mediador"]}>
+                  <AppLayout isMediador={true}>
+                    <DashboardMediador abaPadrao="laudos" />
+                  </AppLayout>
+                </RoleGuard>
+              }
+            />
+            <Route
+              path="/mediador/solicitacoes"
+              element={
+                <RoleGuard allowedRoles={["mediador"]}>
+                  <AppLayout isMediador={true}>
+                    <DashboardMediador abaPadrao="solicitacoes" />
+                  </AppLayout>
+                </RoleGuard>
+              }
+            />
 
-          {/* ── Rotas do Professor ───────────────────────────────────────── */}
-          <Route
-            path="/professor"
-            element={
-              <AppLayout isProfessor={true}>
-                <DashboardProfessor />
-              </AppLayout>
-            }
-          />
-          <Route
-            path="/professor/atendimentos/novo"
-            element={
-              <AppLayout isProfessor={true}>
-                <NovoAtendimento />
-              </AppLayout>
-            }
-          />
-          <Route
-            path="/professor/atendimentos"
-            element={
-              <AppLayout isProfessor={true}>
-                <ProfessorAtendimentos />
-              </AppLayout>
-            }
-          />
-          <Route
-            path="/professor/horarios"
-            element={
-              <AppLayout isProfessor={true}>
-                <ProfessorHorarios />
-              </AppLayout>
-            }
-          />
-          <Route
-            path="/professor/relatorios"
-            element={
-              <AppLayout isProfessor={true}>
-                <ProfessorRelatorios />
-              </AppLayout>
-            }
-          />
-          <Route
-            path="/professor/completar-perfil"
-            element={
-              <AppLayout isProfessor={true}>
-                <ComplementacaoPerfilProfessor />
-              </AppLayout>
-            }
-          />
-          {/* ── Rota 404 - Fallback ──────────────────────────────────────── */}
-          <Route path="*" element={<NotFound />} />
-        </Routes>
-      </BrowserRouter>
-    </AuthProvider>
+            {/* ── Rotas do Professor ───────────────────────────────────────── */}
+            <Route
+              path="/professor"
+              element={
+                <RoleGuard allowedRoles={["professor"]}>
+                  <AppLayout isProfessor={true}>
+                    <DashboardProfessor />
+                  </AppLayout>
+                </RoleGuard>
+              }
+            />
+            <Route
+              path="/professor/atendimentos/novo"
+              element={
+                <RoleGuard allowedRoles={["professor"]}>
+                  <AppLayout isProfessor={true}>
+                    <NovoAtendimento />
+                  </AppLayout>
+                </RoleGuard>
+              }
+            />
+            <Route
+              path="/professor/atendimentos"
+              element={
+                <RoleGuard allowedRoles={["professor"]}>
+                  <AppLayout isProfessor={true}>
+                    <ProfessorAtendimentos />
+                  </AppLayout>
+                </RoleGuard>
+              }
+            />
+            <Route
+              path="/professor/horarios"
+              element={
+                <RoleGuard allowedRoles={["professor"]}>
+                  <AppLayout isProfessor={true}>
+                    <ProfessorHorarios />
+                  </AppLayout>
+                </RoleGuard>
+              }
+            />
+            <Route
+              path="/professor/relatorios"
+              element={
+                <RoleGuard allowedRoles={["professor"]}>
+                  <AppLayout isProfessor={true}>
+                    <ProfessorRelatorios />
+                  </AppLayout>
+                </RoleGuard>
+              }
+            />
+            <Route
+              path="/professor/completar-perfil"
+              element={
+                <RoleGuard allowedRoles={["professor"]}>
+                  <AppLayout isProfessor={true}>
+                    <ComplementacaoPerfilProfessor />
+                  </AppLayout>
+                </RoleGuard>
+              }
+            />
+            {/* ── Rota 404 - Fallback ──────────────────────────────────────── */}
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </BrowserRouter>
+      </AuthProvider>
     </ToastProvider>
   );
 }
