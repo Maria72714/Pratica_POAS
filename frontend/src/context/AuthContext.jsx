@@ -1,5 +1,8 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
-import { logoutUsuario as limparStorage, parseJsonSeguro } from "../services/api";
+import {
+  logoutUsuario as limparStorage,
+  parseJsonSeguro,
+} from "../services/api";
 
 const AuthContext = createContext();
 
@@ -32,9 +35,12 @@ export function AuthProvider({ children }) {
   };
 
   const logout = async () => {
-    await limparStorage();
+    // Limpa o contexto antes da navegação para evitar que <Login> interprete
+    // momentaneamente o usuário como autenticado e redirecione de volta.
     setUser(null);
     setIsLogged(false);
+
+    await limparStorage();
   };
 
   return (
