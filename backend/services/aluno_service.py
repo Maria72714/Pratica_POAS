@@ -1,6 +1,7 @@
 import re
 import uuid
 from pathlib import Path
+from datetime import datetime, timezone
 
 from fastapi import HTTPException
 from sqlmodel import select
@@ -208,6 +209,8 @@ class AlunoService:
                 raise HTTPException(status_code=400, detail="Anexe o laudo para solicitar validação PNEE.")
             aluno.laudo_path = laudo_path
             aluno.pnee_status = "approved" if aluno.pnee_status == "approved" else "pending"
+            if aluno.pnee_status == "pending":
+                aluno.pnee_data_solicitacao = datetime.now(timezone.utc)
             aluno.necessidades_especiais = aluno.pnee_status == "approved"
         else:
             aluno.pnee_status = "none"
@@ -246,6 +249,8 @@ class AlunoService:
                 raise HTTPException(status_code=400, detail="Anexe o laudo para solicitar validação PNEE.")
             aluno.laudo_path = laudo_path
             aluno.pnee_status = "approved" if aluno.pnee_status == "approved" else "pending"
+            if aluno.pnee_status == "pending":
+                aluno.pnee_data_solicitacao = datetime.now(timezone.utc)
             aluno.necessidades_especiais = aluno.pnee_status == "approved"
         else:
             aluno.pnee_status = "none"
@@ -261,7 +266,9 @@ class AlunoService:
     def listar_laudos_pnee(self):
         """Retorna lista de alunos que enviaram laudo ou se autodeclararam PNEE para análise do Mediador."""
         alunos_com_laudo = self.session.exec(
-            select(Aluno).where((Aluno.laudo_path != None) | (Aluno.necessidades_especiais == True))
+            select(Aluno)
+            .where((Aluno.laudo_path != None) | (Aluno.necessidades_especiais == True))
+            .order_by(Aluno.pnee_data_solicitacao.desc().nulls_last(), Aluno.id.desc())
         ).all()
 
         resultado = []
@@ -290,6 +297,7 @@ class AlunoService:
                 "laudo_path": a.laudo_path,
                 "url_laudo": url_laudo,
                 "status_pnee": getattr(a, "pnee_status", "approved" if a.necessidades_especiais else "pending"),
+                "pnee_updated_at": a.pnee_data_solicitacao.isoformat() if getattr(a, "pnee_data_solicitacao", None) else None,
             })
         return resultado
 

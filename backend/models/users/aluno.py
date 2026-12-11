@@ -1,5 +1,6 @@
 from sqlmodel import SQLModel, Field, Relationship
 from typing import List, Optional, TYPE_CHECKING
+from datetime import datetime
 
 from models.associativas.aluno_atendimento import AlunoAtendimento
 
@@ -25,6 +26,7 @@ class Aluno(SQLModel, table=True):
     perfil_completo: bool = Field(default=False)
     laudo_path: Optional[str] = Field(default=None, max_length=255)
     foto_suap: Optional[str] = Field(default=None, max_length=500)
+    pnee_data_solicitacao: Optional[datetime] = Field(default=None)
 
     usuario: Optional["Usuario"] = Relationship(back_populates="aluno")
 
